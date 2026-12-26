@@ -1,0 +1,76 @@
+/* The look of the popup, options and launch pages: the app's "midnight" and "daylight" themes. theme.js sets the accent. */
+:root {
+  --accent: #3B82F6; --accent-fill: #3371D6; --on-accent: #FFFFFF; --thumb: color-mix(in srgb, var(--text) 17%, var(--card));
+  --bg: #F2F4F8; --panel: #FFFFFF; --card: #FFFFFF; --card2: #EEF1F6; --field: #F8F9FB; --line: #D5DBE5; --line-soft: #E3E7EE;
+  --hover: #E8ECF3; --text: #121826; --muted: #536076; --faint: #8A93A5;
+  --ok: #047857; --warn: #B45309; --err: #DC2626; --over: rgba(0, 0, 0, 0.047);
+  --sel: color-mix(in srgb, var(--accent) 8%, #FFFFFF); --sel-line: color-mix(in srgb, var(--accent) 55%, #FFFFFF); --link: color-mix(in srgb, var(--accent) 78%, #000000);
+  --hover-line: color-mix(in srgb, var(--accent) 45%, var(--line));
+  --quick: 0.09s; --move: 0.17s; --ease: cubic-bezier(0, 0, 0.2, 1);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #07080B; --panel: #0C0D11; --card: #111318; --card2: #181B22; --field: #0B0C10; --line: #262A33; --line-soft: #1B1E25;
+    --hover: #1E222A; --text: #ECEEF2; --muted: #9399A6; --faint: #5F6573;
+    --ok: #34D399; --warn: #FBBF24; --err: #F87171; --over: rgba(255, 255, 255, 0.078);
+    --sel: color-mix(in srgb, var(--accent) 15%, var(--card)); --sel-line: color-mix(in srgb, var(--accent) 45%, var(--card)); --link: color-mix(in srgb, var(--accent) 70%, #FFFFFF);
+    --hover-line: color-mix(in srgb, var(--accent) 40%, var(--line));
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #07080B; --panel: #0C0D11; --card: #111318; --card2: #181B22; --field: #0B0C10; --line: #262A33; --line-soft: #1B1E25;
+  --hover: #1E222A; --text: #ECEEF2; --muted: #9399A6; --faint: #5F6573;
+  --ok: #34D399; --warn: #FBBF24; --err: #F87171; --over: rgba(255, 255, 255, 0.078);
+  --sel: color-mix(in srgb, var(--accent) 15%, var(--card)); --sel-line: color-mix(in srgb, var(--accent) 45%, var(--card)); --link: color-mix(in srgb, var(--accent) 70%, #FFFFFF);
+  --hover-line: color-mix(in srgb, var(--accent) 40%, var(--line));
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 12.5px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+h1, h2, p, fieldset { margin: 0; padding: 0; border: 0; }
+a { color: var(--link); text-underline-offset: 2px; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* the header bar */
+.top { display: flex; align-items: center; background: var(--panel); border-bottom: 1px solid var(--line-soft); }
+.brand h1 { font: 600 14px/1.15 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: 0.2px; }
+.brand p { font-size: 10.5px; line-height: 1.3; color: var(--muted); }
+
+button { font: inherit; color: var(--text); background: var(--card2); border: 1px solid var(--line); border-radius: 5px; padding: 0 13px; height: 32px; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  transition: background var(--quick) var(--ease), border-color var(--quick) var(--ease), transform var(--quick) var(--ease), opacity var(--move) var(--ease); }
+button:hover:enabled { border-color: var(--hover-line); background-image: linear-gradient(var(--over), var(--over)); }
+button:active:enabled { transform: scale(0.98); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background-color: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
+button.primary:hover:enabled { border-color: var(--accent-fill); }
+button.icon { width: 30px; height: 30px; padding: 0; background-color: transparent; border-color: transparent; color: var(--muted); }
+button.icon:hover:enabled { color: var(--text); border-color: transparent; }
+button.link { height: auto; padding: 0; border: 0; background: none; color: var(--link); border-radius: 3px; }
+button.link:hover:enabled { background: none; text-decoration: underline; text-underline-offset: 2px; }
+
+input[type=text], input[type=number], select { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 5px; height: 32px; padding: 0 10px; transition: border-color var(--quick) var(--ease); }
+input::placeholder { color: var(--muted); opacity: 1; }
+input[type=text]:hover, input[type=number]:hover, select:hover { border-color: var(--hover-line); }
+input[type=text]:focus, input[type=number]:focus, select:focus { border-color: var(--accent); outline: none; }
+
+.card { background: var(--card); border: 1px solid var(--line-soft); border-radius: 8px; }
+.muted { color: var(--muted); }
+.grow { flex: 1; min-width: 0; }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+.dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); }
+
+/* quiet scroll bars, as in the app */
+* { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+.rise { animation: rise var(--move) var(--ease); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } button:active:enabled { transform: none; } }
+@media (forced-colors: active) { .dot { forced-color-adjust: none; } }

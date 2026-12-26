@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SOURDOH extension options</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="stylesheet" href="ui.css">
+  <script src="theme.js"></script>
+  <style>
+    html { scrollbar-gutter: stable; }
+    body { font-size: 13px; }
+    .top { gap: 11px; height: 56px; padding: 0 20px; position: sticky; top: 0; z-index: 2; }
+    .top img { width: 28px; height: 28px; }
+    .top .conn { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+    main { max-width: 720px; margin: 0 auto; padding: 22px 20px 56px; display: grid; gap: 22px; }
+    h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px 1px; }
+    .opt { display: flex; align-items: center; gap: 24px; padding: 11px 16px; min-height: 56px; }
+    .opt + .opt { border-top: 1px solid var(--line-soft); }
+    .opt > div:first-child { flex: 1; min-width: 0; }
+    .opt label { cursor: pointer; }
+    .hint { font-size: 12px; color: var(--muted); line-height: 1.45; margin-top: 1px; }
+    .opt select { width: 232px; flex: none; text-overflow: ellipsis; }
+    .opt input[type=number] { width: 92px; }
+    .opt button { min-width: 116px; }
+    .opt .side { display: flex; align-items: center; gap: 8px; flex: none; }
+    /* the app's switch */
+    input[type=checkbox] { appearance: none; width: 36px; height: 20px; margin: 0; border-radius: 10px; border: 1px solid var(--line); background: var(--field); position: relative; cursor: pointer; flex: none; transition: background var(--move) var(--ease), border-color var(--move) var(--ease); }
+    input[type=checkbox]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform var(--move) var(--ease), background var(--move) var(--ease); }
+    input[type=checkbox]:hover { border-color: var(--hover-line); }
+    input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
+    input[type=checkbox]:checked::after { transform: translateX(16px); background: var(--on-accent); }
+    .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 6px; margin-top: 10px; }
+    .chips button { justify-content: flex-start; gap: 8px; padding: 0 10px; background-color: transparent; border-color: var(--line-soft); min-width: 0; font-size: 12.5px; }
+    .chips svg { width: 14px; height: 14px; color: transparent; margin-left: auto; }
+    .chips [aria-pressed=true] { background-color: var(--sel); border-color: var(--sel-line); }
+    .chips [aria-pressed=true] svg { color: var(--accent); }
+    input[type=color] { appearance: none; width: 32px; height: 32px; padding: 3px; border: 1px solid var(--line); border-radius: 5px; background: var(--field); cursor: pointer; flex: none; }
+    input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } input[type=color]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+    kbd { font: 11.5px "Cascadia Mono", Consolas, monospace; background: var(--card2); border: 1px solid var(--line); border-radius: 4px; padding: 2px 7px; white-space: nowrap; }
+    footer { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 12px; }
+    .saved { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 6px); display: flex; gap: 8px; align-items: center; background: color-mix(in srgb, var(--accent) 22%, var(--card2)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--card2)); border-radius: 8px; padding: 8px 14px; opacity: 0; pointer-events: none; transition: opacity var(--move) var(--ease), transform var(--move) var(--ease); }
+    .saved.on { opacity: 1; transform: translate(-50%, 0); }
+    @media (max-width: 560px) { .opt { flex-wrap: wrap; gap: 10px; } .opt > div:first-child { flex-basis: 100%; } .opt:has(> input[type=checkbox]) { flex-wrap: nowrap; } .opt:has(> input[type=checkbox]) > div:first-child { flex-basis: auto; } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <img src="icons/icon128.png" alt="">
+    <div class="brand grow"><h1>SOURDOH</h1><p>by Suraj.az</p></div>
+    <div class="conn" role="status"><i class="dot" id="dot"></i><span id="connText">Connecting…</span></div>
+  </header>
+  <main>
+    <section>
+      <h2>Connection</h2>
+      <div class="card">
+        <div class="opt"><div><span id="connTitle">Looking for SOURDOH…</span><div class="hint" id="connHint">The extension talks only to the SOURDOH app on this PC.</div></div><button id="test">Check again</button><button class="primary" id="pair" hidden>Connect</button></div>
+        <div class="opt"><div><label for="port">Port</label><div class="hint">The same number as in SOURDOH › Settings › Browser extension. Usually 41717.</div></div><input type="number" id="port" min="1024" max="65535"></div>
+        <div class="opt"><div><label for="launchIfClosed">Start SOURDOH when it isn't running</label><div class="hint">Your browser asks once whether it may open SOURDOH.</div></div><input type="checkbox" role="switch" id="launchIfClosed"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Downloading</h2>
+      <div class="card">
+        <div class="opt"><div><label for="defaultPreset">Default preset</label><div class="hint">Used by the right-click menu and the shortcut. The panel starts with it and remembers your last pick.</div></div><select id="defaultPreset"></select></div>
+        <div class="opt" style="display:block"><div><span id="shownLabel">Presets to show</span><div class="hint" id="shownHint">All of them, until you pick some.</div></div><div class="chips" id="presetList" role="group" aria-labelledby="shownLabel"></div></div>
+        <div class="opt"><div><label for="cleanUrls">Clean links</label><div class="hint">Leaves out tracking, timestamps and the playlist around a video.</div></div><input type="checkbox" role="switch" id="cleanUrls"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Your login</h2>
+      <div class="card">
+        <div class="opt"><div><label for="sendLogin">Send my login with downloads</label><div class="hint">For videos you only see when signed in. Only the cookies of the site you download from go to SOURDOH on this PC, which keeps them in memory and never saves them. Private windows use their own login.</div></div><input type="checkbox" role="switch" id="sendLogin"></div>
+        <div class="opt"><div><span>Other sites</span><div class="hint" id="loginAllHint">Works on the major sites. Allow every site to cover the rest.</div></div><button id="loginAll">Allow every site</button></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Where it works</h2>
+      <div class="card">
+        <div class="opt"><div><label for="contextScope">Sites</label><div class="hint" id="scopeHint"></div></div><select id="contextScope"><option value="major">Major video sites</option><option value="youtube">YouTube only</option><option value="all">Every site</option></select></div>
+        <div class="opt"><div><label for="contextMenu">Right-click menu</label><div class="hint">“Download with SOURDOH” on pages, links and players.</div></div><input type="checkbox" role="switch" id="contextMenu"></div>
+        <div class="opt"><div><label for="feedback">Tell me when a download was added</label><div class="hint">For the right-click menu and the shortcut.</div></div><select id="feedback"><option value="notification">With a notification</option><option value="none">Don't tell me</option></select></div>
+        <div class="opt"><div><span>Shortcuts</span><div class="hint" id="keys"></div></div><button id="shortcuts">Change</button></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Look</h2>
+      <div class="card">
+        <div class="opt"><div><label for="theme">Theme</label><div class="hint">Follows the theme you pick in the app.</div></div><select id="theme"><option value="app">Same as SOURDOH</option><option value="system">Same as Windows</option><option value="dark">Dark</option><option value="light">Light</option></select></div>
+        <div class="opt"><div><label for="accent">Accent color</label></div><div class="side"><input type="color" id="accentCustom" aria-label="Custom accent color"><select id="accent"><option value="app">Same as SOURDOH</option><option value="custom">My own</option></select></div></div>
+      </div>
+    </section>
+
+    <footer><span id="version"></span><button id="reset">Reset all options</button></footer>
+  </main>
+  <div class="saved" id="saved" role="status"></div>
+  <script src="defaults.js"></script>
+  <script src="app.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

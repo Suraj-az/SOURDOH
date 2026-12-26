@@ -1,0 +1,76 @@
+{
+  "manifest_version": 3,
+  "name": "SOURDOH - video downloader",
+  "short_name": "SOURDOH",
+  "version": "1.0.0",
+  "description": "Download videos and audio from YouTube, Instagram, Facebook, X, TikTok, Twitch, SoundCloud and more with the SOURDOH desktop app.",
+  "author": "Suraj.az",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "SOURDOH",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "options_page": "options.html",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "contextMenus",
+    "storage",
+    "notifications",
+    "activeTab",
+    "cookies"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "*://*.youtube.com/*",
+    "*://*.instagram.com/*",
+    "*://*.facebook.com/*",
+    "*://*.x.com/*",
+    "*://*.tiktok.com/*",
+    "*://*.twitch.tv/*",
+    "*://*.soundcloud.com/*",
+    "*://*.vimeo.com/*",
+    "*://*.reddit.com/*",
+    "*://*.dailymotion.com/*",
+    "*://*.bilibili.com/*",
+    "*://*.pinterest.com/*",
+    "*://*.linkedin.com/*",
+    "*://*.bandcamp.com/*",
+    "*://*.mixcloud.com/*",
+    "*://*.streamable.com/*",
+    "*://*.threads.com/*",
+    "*://*.kick.com/*",
+    "*://*.rumble.com/*",
+    "*://*.tumblr.com/*",
+    "*://*.bsky.app/*"
+  ],
+  "optional_host_permissions": [
+    "*://*/*"
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "Open the SOURDOH panel"
+    },
+    "download-current": {
+      "suggested_key": {
+        "default": "Alt+Shift+D"
+      },
+      "description": "Download this tab's video with the default preset"
+    }
+  }
+}

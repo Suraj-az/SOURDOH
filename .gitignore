@@ -1,0 +1,7 @@
+SOURDOH.exe
+*.old-*
+*.building
+out/
+dist/
+cleanup/
+*.sourdohkey

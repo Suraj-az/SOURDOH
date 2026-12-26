@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Starting SOURDOH</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="stylesheet" href="ui.css">
+  <script src="theme.js"></script>
+  <style>
+    body { display: grid; place-items: center; min-height: 100vh; padding: 20px; }
+    .card { width: 100%; max-width: 420px; text-align: center; padding: 30px 32px 28px; }
+    img { width: 48px; height: 48px; }
+    h1 { font: 600 17px/1.3 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; margin: 14px 0 6px; }
+    p { font-size: 13px; line-height: 1.5; color: var(--muted); text-wrap: balance; }
+    .what { margin-top: 10px; font-size: 12px; }
+    .row { display: flex; gap: 8px; justify-content: center; margin-top: 18px; }
+    .busy { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; margin: 20px auto 0; width: 160px; }
+    .busy i { display: block; height: 100%; width: 40%; border-radius: 2px; background: var(--accent); animation: go 1.2s ease-in-out infinite alternate; }
+    @keyframes go { to { transform: translateX(150%); } }
+    @media (prefers-reduced-motion: reduce) { .busy i { width: 100%; opacity: 0.5; } }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img src="icons/icon128.png" alt="">
+    <div role="status"><h1 id="title">Starting SOURDOH…</h1><p id="text">If your browser asks, choose <b>Open</b>.</p></div>
+    <p class="what ellipsis" id="what" hidden></p>
+    <div class="busy" id="busy" aria-hidden="true"><i></i></div>
+    <div class="row" id="buttons" hidden><button class="primary" id="again">Try again</button><button id="plain" hidden>Send without waiting</button><button id="options">Options</button></div>
+  </main>
+  <script src="defaults.js"></script>
+  <script src="app.js"></script>
+  <script src="launch.js"></script>
+</body>
+</html>
