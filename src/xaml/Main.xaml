@@ -20,7 +20,7 @@
               <TextBlock Text="SOURDOH" FontSize="16.5" FontWeight="SemiBold" LineHeight="20" LineStackingStrategy="BlockLineHeight"/>
               <TextBlock Text="by Suraj.az" FontSize="11" LineHeight="14" LineStackingStrategy="BlockLineHeight" Foreground="{DynamicResource Muted}"/>
             </StackPanel>
-            <Grid Margin="30,0,0,0" VerticalAlignment="Center">
+            <Grid x:Name="navArea" Margin="30,0,0,0" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal">
               <RadioButton x:Name="navDownload" Style="{StaticResource Nav}" GroupName="nav" IsChecked="True" AutomationProperties.Name="Download">
                 <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Ico}" Text="&#xE896;" Margin="0,0,8,0" FontSize="13"/><TextBlock Text="Download"/></StackPanel>
@@ -38,7 +38,6 @@
                 <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Ico}" Text="&#xE713;" Margin="0,0,8,0" FontSize="13"/><TextBlock Text="Settings"/></StackPanel>
               </RadioButton>
               </StackPanel>
-              <Border x:Name="barNav" Width="16" Height="3" CornerRadius="1.5" Background="{DynamicResource Accent}" HorizontalAlignment="Left" VerticalAlignment="Bottom" IsHitTestVisible="False" Visibility="Hidden"/>
             </Grid>
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -905,9 +904,8 @@
                 <Button x:Name="btnSetClear" Style="{StaticResource GhostIcon}" Content="&#xE711;" FontSize="10" MinWidth="26" MinHeight="26" Padding="0" Margin="0,0,4,0" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="Clear the search (Esc)" AutomationProperties.Name="Clear the search"/>
               </Grid>
               <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
-                <Grid Margin="8,0,8,8">
+                <Grid x:Name="setNavArea" Margin="8,0,8,8">
                   <StackPanel x:Name="setNav" KeyboardNavigation.DirectionalNavigation="Cycle"/>
-                  <Border x:Name="barSettings" Width="3" Height="16" CornerRadius="1.5" Background="{DynamicResource Accent}" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Hidden"/>
                 </Grid>
               </ScrollViewer>
             </DockPanel>

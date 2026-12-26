@@ -48,9 +48,9 @@ namespace SOURDOH
         DispatcherTimer _toastTimer, _statusTimer;
         string _page = "download";
 
-        [X] Grid root, scaleRoot, pages, pageDownload, pageQueue, pageConvert, pageHistory, pageSettings;
+        [X] Grid navArea, root, scaleRoot, pages, pageDownload, pageQueue, pageConvert, pageHistory, pageSettings;
         [X] RadioButton navDownload, navQueue, navConvert, navHistory, navSettings;
-        [X] Border queueBadge, convBadge, toast, dropOverlay, barNav;
+        [X] Border queueBadge, convBadge, toast, dropOverlay;
         [X] TextBlock queueBadgeText, convBadgeText, txtToolsPill, txtStatus, txtStatusRight, txtToast, txtDrop;
         [X] Button btnToolsPill, btnStatus;
         [X] Ellipse toolsDot, statusDot;
@@ -78,7 +78,9 @@ namespace SOURDOH
             foreach (RadioButton rb in new[] { navDownload, navQueue, navConvert, navHistory, navSettings })
                 rb.Checked += (s, e) => { if (!_loading && !_navQuiet) ShowPage(PageOf((RadioButton)s)); };
             btnStatus.Click += (s, e) => GoTo(_statusPage);
-            W.Loaded += (s, e) => Anim.Glide(barNav, NavOf(_page), false, false);
+            _navMark = new NavMark(navArea, false);
+            foreach (string p in PageNames) _navMark.Follow(NavOf(p));
+            W.ContentRendered += (s, e) => WarmPages();
             btnToolsPill.Click += (s, e) => { if (!Tools.HasYtDlp) GoTo("download"); else { GoTo("settings"); ShowSettingsPage("tools"); } };   // the Download page installs yt-dlp in place
 
             InitDownload();
@@ -188,6 +190,7 @@ namespace SOURDOH
         {
             _statusTimer.Stop();
             if (_toastTimer != null) _toastTimer.Stop();
+            if (_warmTimer != null) _warmTimer.Stop();
             Downloads.Changed -= OnCoreChanged;
             Converter.Changed -= OnCoreChanged;
             Tools.Changed -= OnToolsChanged;
@@ -285,12 +288,22 @@ namespace SOURDOH
             ShowPage(page);
         }
 
+        NavMark _navMark;
+        internal NavMark TestMark { get { return _navMark; } }
+        internal NavMark TestSetMark { get { return _setMark; } }
+        DispatcherTimer _warmTimer; int _switched;
+
         void ShowPage(string page)
         {
-            _page = page;
-            foreach (string p in PageNames) PageGrid(p).Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
-            Anim.Enter(PageGrid(page));
-            Disp().BeginInvoke(new Action(() => { if (W != null) Anim.Glide(barNav, NavOf(_page), false); }), DispatcherPriority.Loaded);
+            bool other = PageGrid(page).Visibility != Visibility.Visible;
+            _page = page; _switched = Environment.TickCount;
+            foreach (string p in PageNames)
+            {
+                Grid g = PageGrid(p);
+                if (p != page && g.Visibility == Visibility.Visible) Anim.Rest(g);
+                g.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
+            }
+            // the page is filled before anything moves
             if (page == "queue") OnQueueShown();
             UpdateToolsPill();
             Conf.S.H("UI")["LastPage"] = page;
@@ -298,6 +311,29 @@ namespace SOURDOH
             if (page == "history") OnHistoryShown();
             if (page == "settings") OnSettingsShown();
             if (page == "download") OnDownloadShown();
+            Action mark = () => { if (W != null) _navMark.Go(NavOf(_page)); };
+            if (other) Anim.Enter(PageGrid(page), 8, mark); else if (!Anim.Busy(PageGrid(page))) mark();
+        }
+
+        // The first layout of a page takes several times as long as later ones. While nothing else happens, the pages nobody has opened yet get
+        // theirs, one at a time, so that opening them is as quick as going back to one.
+        void WarmPages()
+        {
+            if (_warmTimer != null) return;
+            Queue<string> todo = new Queue<string>(PageNames.Where(p => PageGrid(p).Visibility != Visibility.Visible));
+            _warmTimer = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromMilliseconds(350) };
+            _warmTimer.Tick += (s, e) =>
+            {
+                if (W == null || todo.Count == 0) { _warmTimer.Stop(); return; }
+                if (!W.IsVisible || W.WindowState == WindowState.Minimized || Environment.TickCount - _switched < 700 || Mouse.LeftButton == MouseButtonState.Pressed) return;
+                string p = todo.Dequeue(); Grid g = PageGrid(p);
+                if (g.Visibility != Visibility.Collapsed || g.IsMeasureValid && g.ActualWidth > 1) return;     // opened meanwhile
+                if (p == "settings" && _builtPage == null && _setPage == "general") RebuildSettingsPage();
+                g.Visibility = Visibility.Hidden;
+                W.UpdateLayout();
+                g.Visibility = Visibility.Collapsed;
+            };
+            _warmTimer.Start();
         }
 
         // ---------------------------------------------------------------- toasts and dialogs

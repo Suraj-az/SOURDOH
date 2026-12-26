@@ -99,6 +99,7 @@ namespace SOURDOH
                 if (want("platform")) TestPlatform(work);
                 if (want("updates")) TestUpdates(work);
                 if (want("ui")) TestUi(work);
+                if (only.Split(',').Contains("motion")) TestMotion();
                 if (want("download") && !offline) TestDownloads(work);
             }
             catch (Exception ex) { Check("unexpected exception", false, ex.ToString()); }
