@@ -305,7 +305,7 @@ namespace SOURDOH
                 Hash o = opts("v-h264"); o["Encoder"] = "cpu"; o["RateMode"] = "size"; o["TargetMB"] = 2.0; o["Suffix"] = " sized";
                 ConvTarget t = Targets.Get("v-h264");
                 ConvPlan plan = ConvBuild.Build(probes[v], o, t, Path.Combine(outDir, "sized.mp4"), Path.Combine(outDir, "sized.mp4"));
-                RunResult p1 = ChildProc.Run(Tools.Ffmpeg, plan.Pass1, 300000);
+                RunResult p1 = ChildProc.Run(Tools.Ffmpeg, plan.Pass1, 300000); Converter.SharePassLogs(plan);
                 RunResult p2 = ChildProc.Run(Tools.Ffmpeg, plan.Args, 300000);
                 Converter.CleanPassLogs(plan);
                 long sz = File.Exists(Path.Combine(outDir, "sized.mp4")) ? new FileInfo(Path.Combine(outDir, "sized.mp4")).Length : 0;

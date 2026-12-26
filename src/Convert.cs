@@ -1767,6 +1767,7 @@ namespace SOURDOH
                         if (it.StopReason != null) cp.Kill();
                         cp.WaitForExit(-1); cp.WaitForOutput(5000);
                         it.Proc = null;
+                        if (plan.Pass1 != null && pi == 0 && cp.ExitCode == 0) SharePassLogs(plan);
                         if (it.StopReason == null && cp.ExitCode != 0)
                         {
                             string e; lock (err) e = err.ToString();
@@ -1821,6 +1822,24 @@ namespace SOURDOH
             string stem = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path), System.IO.Path.GetFileNameWithoutExtension(path)), ext = System.IO.Path.GetExtension(path), r = path;
             for (int i = 2; File.Exists(r); i++) r = stem + " (" + i + ")" + ext;
             return r;
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern bool CreateHardLink(string link, string file, IntPtr security);
+
+        // The first pass has only the picture and writes "…-0.log". Which number the second pass asks for depends on the FFmpeg: some count the sound too.
+        // So the log is there under every number; links take no space.
+        internal static void SharePassLogs(ConvPlan plan)
+        {
+            int i = plan.Args.IndexOf("-passlogfile"); if (i < 0) return;
+            string name = plan.Args[i + 1];
+            foreach (string f in Directory.GetFiles(System.IO.Path.GetDirectoryName(name), System.IO.Path.GetFileName(name) + "-0.log*"))
+                for (int n = 1; n < 10; n++)
+                {
+                    string to = name + "-" + n + f.Substring(name.Length + 2);
+                    if (File.Exists(to) || CreateHardLink(to, f, IntPtr.Zero)) continue;
+                    try { File.Copy(f, to); } catch (Exception ex) { Log.Write("Pass log: " + ex.Message, "warn"); }     // a drive without links
+                }
         }
 
         internal static void CleanPassLogs(ConvPlan plan)
