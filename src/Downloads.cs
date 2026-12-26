@@ -300,7 +300,12 @@ namespace SOURDOH
                 if (o.B("WriteInfoJson")) a.Add("--write-info-json");
                 if (o.B("LiveFromStart")) a.Add("--live-from-start");
             }
-            a.AddRange(U.SplitArgs(Conf.S.H("Advanced").S("ExtraYtdlp")));
+            List<string> extra = U.SplitArgs(Conf.S.H("Advanced").S("ExtraYtdlp")).ToList();
+            // yt-dlp takes a picture or subtitles of the same name from the download folder to embed them, and then deletes them. In the temp folder
+            // it only finds its own, and the ones the user saved earlier stay.
+            if (j.TempDir != null && a.Contains("--embed-thumbnail") && !extra.Any(x => x.StartsWith("--write-", StringComparison.Ordinal) && x.EndsWith("thumbnail", StringComparison.Ordinal))) { a.Add("-P"); a.Add("thumbnail:" + j.TempDir); }
+            if (j.TempDir != null && a.Contains("no-keep-subs")) { a.Add("-P"); a.Add("subtitle:" + j.TempDir); }
+            a.AddRange(extra);
             a.Add("--"); a.Add(j.Url);
             return a;
         }

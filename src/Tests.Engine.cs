@@ -236,7 +236,7 @@ static class P {
     if (a.Length > 0 && a[0] == ""--version"") { Console.WriteLine(""2026.12.12""); return 0; }
     string url = a[a.Length - 1], home = """", temp = """", tpl = """", meta = """", done = """", rate = """"; bool force = false, audio = false;
     for (int i = 0; i < a.Length - 1; i++) {
-      if (a[i] == ""-P"") { if (a[i + 1].StartsWith(""temp:"")) temp = a[i + 1].Substring(5); else home = a[i + 1]; }
+      if (a[i] == ""-P"") { if (a[i + 1].StartsWith(""temp:"")) temp = a[i + 1].Substring(5); else if (a[i + 1].IndexOf(':') < 2) home = a[i + 1]; }
       if (a[i] == ""-o"" && !a[i + 1].StartsWith(""chapter:"")) tpl = a[i + 1];
       if (a[i] == ""--print-to-file"") { if (a[i + 1].StartsWith(""video:"")) meta = a[i + 2]; else done = a[i + 2]; }
       if (a[i] == ""-r"") rate = a[i + 1];
@@ -618,6 +618,19 @@ static class P {
                 RunResult r = OnWorker(() => ChildProc.Run(Tools.YtDlp, args, 60000, null, null, Tools.ChildEnv()), 60000);
                 string[] parts = Directory.GetFiles(sd, "*", SearchOption.AllDirectories).Select(x => x.Substring(sd.Length + 1)).OrderBy(x => x).ToArray();
                 Check("one file per chapter, in a folder named after the video", r.ExitCode == 0 && parts.Contains(@"Two parts\01 - One.webm") && parts.Contains(@"Two parts\02 - Two.webm") && parts.Contains("Two parts.webm"), string.Join(", ", parts) + " " + YtInfo.LastError(r.StdErr + r.StdOut));
+                // embedding must not take (and delete) a picture and subtitles the user saved before
+                string cover = Ff(src, "cover.jpg", "-f", "lavfi", "-i", "color=red:s=320x180", "-frames:v", "1"), keep = Path.Combine(dl, "keep"); Directory.CreateDirectory(keep);
+                s.Files["cover.jpg"] = File.ReadAllBytes(cover); s.Files["en.srt"] = Encoding.UTF8.GetBytes("1\n00:00:01,000 --> 00:00:03,000\nHello\n");
+                foreach (string f in new[] { "Kept.jpg", "Kept.en.srt" }) File.WriteAllText(Path.Combine(keep, f), "mine");
+                File.WriteAllText(info, Json.Write(new Hash { { "id", "x2" }, { "title", "Kept" }, { "ext", "webm" }, { "url", s.Url + "clip.webm" }, { "extractor", "generic" }, { "extractor_key", "Generic" }, { "webpage_url", s.Url + "clip.webm" }, { "duration", 8 },
+                    { "thumbnails", new List<object> { new Hash { { "id", "0" }, { "url", s.Url + "cover.jpg" } } } }, { "subtitles", new Hash { { "en", new List<object> { new Hash { { "ext", "srt" }, { "url", s.Url + "en.srt" } } } } } } }));
+                Hash emb = Conf.DefaultOptions(); emb["Container"] = "mkv"; emb["EmbedThumb"] = true; emb["EmbedSubs"] = true; emb["WriteSubs"] = false;
+                args = DlArgs.Build(new DlJob { Url = "x", Options = emb, Folder = keep }, Path.Combine(src, "m.txt"), Path.Combine(src, "d.txt"));
+                args.RemoveRange(args.Count - 2, 2); args.Add("--load-info-json"); args.Add(info);
+                r = OnWorker(() => ChildProc.Run(Tools.YtDlp, args, 60000, null, null, Tools.ChildEnv()), 60000);
+                string got = OnWorker(() => ChildProc.Run(Tools.Ffprobe, new[] { "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", Path.Combine(keep, "Kept.mkv") }, 20000).StdOut, 30000);
+                Check("a picture and subtitles saved earlier survive embedding", r.ExitCode == 0 && new[] { "Kept.jpg", "Kept.en.srt" }.All(f => File.Exists(Path.Combine(keep, f)) && File.ReadAllText(Path.Combine(keep, f)) == "mine") && got.Contains("mjpeg") && got.Contains("subrip"),
+                      string.Join(", ", Directory.GetFiles(keep).Select(Path.GetFileName)) + " · " + got.Replace("\r\n", " ") + " · " + U.Trunc(r.StdErr, 300));
             }
         }
 
