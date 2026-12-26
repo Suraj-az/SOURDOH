@@ -25,7 +25,7 @@ function Inside($file) { New-Item -ItemType Directory -Force $saves, (Split-Path
 function Strays { @(Get-ChildItem -LiteralPath $real -Force -Filter '.sourdoh-tmp-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) }
 $real = [Environment]::ExpandEnvironmentVariables([string](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders').'{374DE290-123F-4565-9164-39C4925E467B}')
 if (-not $real) { $real = "$env:USERPROFILE\Downloads" }
-$before = Strays
+$before = Strays; $oldTmp = @(Get-ChildItem $env:TEMP -Filter 'SOURDOH-removed-*.tmp' | ForEach-Object { $_.Name })
 function Quiet { Inside "$data\settings.json"; $c = Run $Exe '--install --quiet --desktop --startup --explorer --no-launch'; if ($c -ne 0) { throw "quiet install failed ($c)" } }
 function Up($path = $app, $al = '') { $h = @{ FilePath = $path }; if ($al) { $h.ArgumentList = $al }; Start-Process @h; if (-not (Till 20 { (Get-Content "$data\logs\*.log" -ErrorAction SilentlyContinue) -match 'Browser bridge|Port \d+' })) { throw 'SOURDOH did not start' }; Start-Sleep 2 }
 # another build: the installed program with something added, packed into a setup again. $other is the program alone.
@@ -90,6 +90,7 @@ try {
             OldTool "$inst\bin\yt-dlp.exe" '2020.1.2'; $c = Run $Exe '--install --quiet --no-launch'
             Check 'an older one is replaced' ($c -eq 0 -and (Get-Item "$inst\bin\yt-dlp.exe").Length -gt 5MB)
             Check 'uninstalling removes everything' ((Run $app '--uninstall --quiet --remove-data') -eq 0 -and -not (Test-Path $inst))
+            $null = Till 15 { -not (Get-ChildItem $env:TEMP -Filter 'SOURDOH-removed-*.tmp' | Where-Object { $oldTmp -notcontains $_.Name }) }
         }
         'damaged' {
             $all = [IO.File]::ReadAllBytes($Exe); $cut = "$box\cut\SOURDOHSetup-1.0.0.exe"; New-Item -ItemType Directory "$box\cut" | Out-Null
@@ -220,7 +221,7 @@ public static class W {
             Check 'shortcuts are gone' (-not (Test-Path "$box\StartMenu\SOURDOH.lnk") -and -not (Test-Path "$box\Desktop\SOURDOH.lnk"))
             Check 'Windows entries are gone' (-not (Val "$reg\Run" SOURDOH) -and -not (Test-Path "$reg\Uninstall\SOURDOH") -and -not (Test-Path "$reg\Classes\sourdoh") -and -not (Test-Path "$reg\Classes\SOURDOH.Media") -and -not (Test-Path "$reg\Classes\.mp4") -and -not (Test-Path "$reg\Classes\SystemFileAssociations\.mp4"))
             Check 'settings stay' (Test-Path "$data\settings.json")
-            Check 'the moved exe is cleaned up' (Till 15 { -not (Get-ChildItem $env:TEMP -Filter 'SOURDOH-removed-*.tmp') })
+            Check 'the moved exe is cleaned up' (Till 15 { -not (Get-ChildItem $env:TEMP -Filter 'SOURDOH-removed-*.tmp' | Where-Object { $oldTmp -notcontains $_.Name }) })
             Quiet
             Check 'installing again right after works, with the old settings' ((Test-Path $app) -and (Json "$data\settings.json").General.StartWithWindows)
             $c = Run $app '--uninstall --quiet --remove-data'

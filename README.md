@@ -6,7 +6,7 @@
 
 <p align="center"><a href="#install">Install help</a> · <a href="https://github.com/Suraj-az/SOURDOH/releases">What’s new</a> · <a href="#build-it-yourself">Build it yourself</a> · <a href="#support-sourdoh">Support SOURDOH</a></p>
 
-<p align="center"><img src="docs/images/tile-ready.webp" width="33.33%" alt="Complete. yt-dlp, FFmpeg and Deno come with it. Nothing else to install."><img src="docs/images/tile-private.webp" width="33.33%" alt="Private. No account and no tracking. What you download is your business."><img src="docs/images/tile-quiet.webp" width="33.33%" alt="Quiet. Waits in the tray and uses no CPU there, until you need it."></p>
+<p align="center"><img src="docs/images/tile-ready.webp" width="33.33%" alt="Complete. yt-dlp, FFmpeg and Deno come with it. Nothing else to install."><img src="docs/images/tile-private.webp" width="33.33%" alt="Private. No account and no tracking. Everything stays on your PC."><img src="docs/images/tile-quiet.webp" width="33.33%" alt="Quiet. Waits in the tray and uses no CPU there, until you need it."></p>
 
 <p align="center"><img src="docs/images/download.webp" width="100%" alt="Any link, your way. The Download page shows a film, its presets, quality and format, where it is saved, and that it will be about 679 MB."></p>
 
@@ -32,7 +32,7 @@
 </table>
 </details>
 
-<p align="center"><img src="docs/images/convert.webp" width="100%" alt="Know before you convert. Four film files, and before anything runs: about 3 minutes, about 1.35 GB, 96 % smaller, good to go."></p>
+<p align="center"><img src="docs/images/convert.webp" width="100%" alt="Know before you convert. Four film files, and before anything runs: how long it takes, how big the files get, and that it’s good to go."></p>
 
 <details>
 <summary>Everything for converting</summary>
@@ -65,7 +65,7 @@ The extension talks only to SOURDOH on your own PC, and puts nothing into the pa
 
 <p align="center"><img src="docs/images/hours.webp" width="50%" alt="Quiet hours. Full speed at night, out of the way by day."><img src="docs/images/themes.webp" width="50%" alt="Your colors. The same page in a teal, a light orange and a pink theme."></p>
 
-<p align="center"><img src="docs/images/sites.webp" width="100%" alt="About 1,750 sites, such as YouTube, Instagram, Facebook, X, Twitch, SoundCloud, TikTok, Vimeo and Reddit."></p>
+<p align="center"><img src="docs/images/sites.webp" width="100%" alt="About 1,750 sites, such as YouTube, Instagram, Facebook, X, Twitch, SoundCloud, Bilibili and Bandcamp."></p>
 
 <details>
 <summary>Which sites were tested</summary>
@@ -147,11 +147,10 @@ You need nothing but Windows: it brings the C# compiler.
 git clone https://github.com/Suraj-az/SOURDOH.git
 cd SOURDOH
 powershell -ExecutionPolicy Bypass -File tools\fetch-deps.ps1
-powershell -ExecutionPolicy Bypass -File build.ps1
-.\SOURDOH.exe
+powershell -ExecutionPolicy Bypass -File tools\build-setup.ps1
 ```
 
-`tools\build-setup.ps1` makes the setup, with yt-dlp, FFmpeg and Deno inside.
+This makes the setup in the `dist` folder, with yt-dlp, FFmpeg and Deno inside. The first time takes a few minutes, because they are packed small. `build.ps1` builds the program alone.
 
 <details>
 <summary>How it’s built</summary>
