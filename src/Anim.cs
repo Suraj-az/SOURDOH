@@ -9,8 +9,12 @@ using System.Windows.Media.Animation;
 
 namespace SOURDOH
 {
-    // Motion shared with Cobalt: new content fades in and rises 8 px in a sixth of a second. "subtle" only fades, "off" is instant,
-    // and Windows' own "Animation effects" switch turns everything off.
+    // Motion: new content fades in and rises 8 px, the mark behind the selected tab slides over. "subtle" only fades, "off" is instant, and
+    // Windows' own "Animation effects" switch turns everything off.
+    // WPF moves things on the same thread that builds and lays out a page, and its clocks run on while that work takes place. Started together,
+    // the first (and fastest) part of a movement is never seen. So the new content is laid out and drawn first, and everything starts together
+    // in the frame after that. Meanwhile and while it moves, the content is one ready picture (BitmapCache): a frame costs next to nothing
+    // and keeps up with a fast monitor. When it's done nothing is left: no clock, no picture, no work per frame.
     public static class Anim
     {
         public static string Level
@@ -23,24 +27,97 @@ namespace SOURDOH
             }
         }
 
-        static double Seconds { get { string l = Level; return l == "max" ? 0.167 : l == "subtle" ? 0.1 : 0; } }
+        static double Seconds { get { string l = Level; return l == "max" ? 0.25 : l == "subtle" ? 0.12 : 0; } }
+
+        static readonly IEasingFunction Soft = Frozen(new PowerEase { Power = 2.4, EasingMode = EasingMode.EaseOut });
+        static IEasingFunction Frozen(EasingFunctionBase e) { e.Freeze(); return e; }
 
         static DoubleAnimation To(double from, double to, double seconds)
         {
-            return new DoubleAnimation(from, to, new Duration(TimeSpan.FromSeconds(seconds))) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            return new DoubleAnimation(from, to, new Duration(TimeSpan.FromSeconds(seconds))) { EasingFunction = Soft };
         }
 
-        public static void Enter(UIElement el, double rise = 8)
+        // an element on its way in
+        sealed class Entry
+        {
+            public UIElement El; public double Rise, Seconds; public Action Start;
+            TimeSpan _seen = TimeSpan.MinValue; int _frames; bool _waits;
+
+            public void Begin()
+            {
+                El.Opacity = 0.01;      // as good as invisible, but WPF already draws it
+                El.CacheMode = Picture(El);
+                _waits = true;
+                CompositionTarget.Rendering += Frame;
+            }
+
+            void Frame(object s, EventArgs e)
+            {
+                TimeSpan now = ((RenderingEventArgs)e).RenderingTime;
+                if (now == _seen) return;
+                _seen = now;
+                if (++_frames < 2) return;      // the first frame lays the content out and draws it
+                Leave();
+                Action start = Start; Start = null;
+                if (start != null) start();
+                DoubleAnimation a = To(0, 1, Seconds);
+                a.Completed += (o, x) => { if (El.GetValue(EntryProperty) == this) Rest(El); };
+                if (Rise > 0)
+                {
+                    TranslateTransform t = new TranslateTransform(0, Rise);
+                    El.RenderTransform = t;
+                    t.BeginAnimation(TranslateTransform.YProperty, To(Rise, 0, Seconds));
+                }
+                El.BeginAnimation(UIElement.OpacityProperty, a);
+            }
+
+            public void Leave() { if (_waits) CompositionTarget.Rendering -= Frame; _waits = false; }
+        }
+
+        static readonly DependencyProperty EntryProperty = DependencyProperty.RegisterAttached("Entry", typeof(object), typeof(Anim), new PropertyMetadata(null));
+
+        // null where a picture of it wouldn't help
+        static BitmapCache Picture(UIElement el)
+        {
+            Size z = el.RenderSize;
+            PresentationSource src = PresentationSource.FromVisual(el);
+            if (RenderCapability.Tier >> 16 == 0 || RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly) return null;     // without a graphics card, copying the picture costs more than drawing
+            if (src == null || src.RootVisual == null || z.Width > 4000 || z.Height > 2600) return null;
+            double scale = 1;       // interface size; WPF adds the monitor's own scaling
+            try { scale = Math.Abs(((MatrixTransform)Flat(el.TransformToAncestor(src.RootVisual))).Matrix.M11); } catch { }
+            return new BitmapCache(scale > 0.1 && scale < 8 ? scale : 1);
+        }
+
+        static Transform Flat(GeneralTransform g) { Transform t = g as Transform; return new MatrixTransform(t == null ? Matrix.Identity : t.Value); }
+
+        // start: runs in the frame in which the movement begins, for whatever moves along
+        public static void Enter(UIElement el, double rise = 8, Action start = null)
         {
             if (el == null) return;
+            Rest(el);
             double s = Seconds;
-            if (s <= 0) { el.BeginAnimation(UIElement.OpacityProperty, null); el.Opacity = 1; return; }
-            el.BeginAnimation(UIElement.OpacityProperty, To(0, 1, s));
-            if (rise <= 0 || Level != "max") return;
-            TranslateTransform t = new TranslateTransform();
-            el.RenderTransform = t;
-            t.BeginAnimation(TranslateTransform.YProperty, To(rise, 0, s));
+            if (s <= 0 || !el.IsVisible) { if (start != null) start(); return; }
+            Entry e = new Entry { El = el, Rise = Level == "max" ? rise : 0, Seconds = s, Start = start };
+            el.SetValue(EntryProperty, e);
+            e.Begin();
         }
+
+        // where every movement ends: fully there, and nothing left of it
+        public static void Rest(UIElement el)
+        {
+            Entry e = el.GetValue(EntryProperty) as Entry;
+            if (e != null)
+            {
+                e.Leave();
+                el.ClearValue(EntryProperty);
+                el.RenderTransform = Transform.Identity;
+                el.CacheMode = null;
+            }
+            el.BeginAnimation(UIElement.OpacityProperty, null);
+            el.Opacity = 1;
+        }
+
+        public static bool Busy(UIElement el) { return el.GetValue(EntryProperty) != null; }
 
         public static void FadeOut(UIElement el, Action done)
         {
@@ -51,22 +128,64 @@ namespace SOURDOH
             el.BeginAnimation(UIElement.OpacityProperty, a);
         }
 
-        // the small accent bar beside the selected navigation item slides to the new one
-        public static void Glide(FrameworkElement bar, FrameworkElement item, bool vertical, bool animate = true)
+        // sets a rectangle of a drawing in motion, from wherever it is now
+        internal static void Slide(RectangleGeometry g, Rect to, bool animate)
         {
-            UIElement area = bar == null ? null : VisualTreeHelper.GetParent(bar) as UIElement;
-            if (area == null || item == null || item.ActualHeight < 1 || !item.IsVisible) return;
-            Point at = item.TranslatePoint(new Point(0, 0), area);
-            double to = vertical ? at.Y + (item.ActualHeight - bar.Height) / 2 : at.X + (item.ActualWidth - bar.Width) / 2;
-            TranslateTransform move = bar.RenderTransform as TranslateTransform;
-            bool first = move == null || move.IsFrozen;
-            if (first) bar.RenderTransform = move = new TranslateTransform();
-            DependencyProperty axis = vertical ? TranslateTransform.YProperty : TranslateTransform.XProperty;
-            double from = vertical ? move.Y : move.X, s = animate ? Seconds : 0;
-            bar.Visibility = Visibility.Visible;
-            if (first || s <= 0) { move.BeginAnimation(axis, null); move.SetValue(axis, to); }
-            else if (Math.Abs(from - to) > 0.1) move.BeginAnimation(axis, To(from, to, s));
+            double s = animate ? Seconds : 0;
+            Rect from = g.Rect;
+            if (s <= 0 || from == to) { g.BeginAnimation(RectangleGeometry.RectProperty, null); g.Rect = to; return; }
+            RectAnimation a = new RectAnimation(from, to, new Duration(TimeSpan.FromSeconds(s))) { EasingFunction = Soft };
+            a.Completed += (o, e) => { if (g.Rect == to) { g.BeginAnimation(RectangleGeometry.RectProperty, null); g.Rect = to; } };     // not when it was sent elsewhere meanwhile
+            g.BeginAnimation(RectangleGeometry.RectProperty, a);
         }
+    }
+
+    // The highlight behind the selected navigation item and its small accent bar. Two rectangles in one drawing: moving them needs no layout,
+    // and they can stand between two pixels, so slow movements don't step.
+    public sealed class NavMark : FrameworkElement
+    {
+        static readonly DependencyProperty BoxFillProperty = DependencyProperty.Register("BoxFill", typeof(Brush), typeof(NavMark), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        static readonly DependencyProperty BarFillProperty = DependencyProperty.Register("BarFill", typeof(Brush), typeof(NavMark), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        readonly RectangleGeometry _box = new RectangleGeometry { RadiusX = 4, RadiusY = 4 }, _bar = new RectangleGeometry { RadiusX = 1.5, RadiusY = 1.5 };
+        readonly bool _vertical;
+        FrameworkElement _on; Rect _to = Rect.Empty;
+
+        // area: holds the items and nothing else; the mark goes behind them
+        public NavMark(Panel area, bool vertical)
+        {
+            _vertical = vertical;
+            IsHitTestVisible = false; SnapsToDevicePixels = false; UseLayoutRounding = false; Visibility = Visibility.Hidden;
+            SetResourceReference(BoxFillProperty, "HoverOverlay"); SetResourceReference(BarFillProperty, "Accent");
+            area.Children.Insert(0, this);
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            dc.DrawGeometry((Brush)GetValue(BoxFillProperty), null, _box);
+            dc.DrawGeometry((Brush)GetValue(BarFillProperty), null, _bar);
+        }
+
+        // an item that changes its size (a number appears beside its name) moves the ones after it too
+        public void Follow(FrameworkElement item) { item.SizeChanged += (s, e) => { if (_on != null) Go(_on, _box.HasAnimatedProperties); }; }
+
+        public void Go(FrameworkElement item, bool animate = true)
+        {
+            _on = item;
+            UIElement area = VisualTreeHelper.GetParent(this) as UIElement;
+            if (item == null) { Visibility = Visibility.Hidden; _to = Rect.Empty; return; }
+            if (area == null || item.ActualWidth < 1 || !item.IsVisible) return;      // Follow places it once there is something to see
+            Point p = item.TranslatePoint(new Point(0, 0), area);
+            Rect to = new Rect(p.X, p.Y, item.ActualWidth, item.ActualHeight);
+            if (to == _to && Visibility == Visibility.Visible) return;
+            if (_to.IsEmpty) animate = false;
+            _to = to; Visibility = Visibility.Visible;
+            Anim.Slide(_box, to, animate);
+            Anim.Slide(_bar, _vertical ? new Rect(0, to.Y + (to.Height - 16) / 2, 3, 16) : new Rect(to.X + (to.Width - 16) / 2, to.Bottom - 3, 16, 3), animate);
+        }
+
+        internal Rect TestBox { get { return _box.Rect; } }
+        internal Rect TestBar { get { return _bar.Rect; } }
+        internal bool TestMoving { get { return _box.HasAnimatedProperties || _bar.HasAnimatedProperties; } }
     }
 
     // Renders a yt-dlp output template the way yt-dlp would name the file (for the live preview)

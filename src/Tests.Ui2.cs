@@ -75,7 +75,7 @@ namespace SOURDOH
             }
         }
 
-        static ConvItem DemoConv(string path, string kind, string v, int w, int h, double dur, double mb, string audio)
+        internal static ConvItem DemoConv(string path, string kind, string v, int w, int h, double dur, double mb, string audio)
         {
             ProbeInfo p = new ProbeInfo { Path = path, Kind = kind, Size = (long)(mb * 1048576), Duration = dur, VCodec = v, W = w, H = h, Fps = kind == "video" ? 23.976 : 0, HasVideo = kind != "audio", HasAudio = audio.Length > 0, ACodec = audio, ARate = 48000, AChannels = 2, AStreams = 1, ABitrate = audio.Length > 0 ? 192000 : 0, PixFmt = "yuv420p" };
             if (dur > 0) p.Bitrate = p.Size * 8.0 / dur;

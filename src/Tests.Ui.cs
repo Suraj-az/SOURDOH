@@ -314,6 +314,7 @@ namespace SOURDOH
             for (int i = 0; i < 20 && old.Count(w => w.IsAlive) > 0; i++) { Settle(100); GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
             Check("closed windows are given back to memory", old.Count(w => w.IsAlive) == 0, old.Count(w => w.IsAlive) + " of " + old.Count + " still held");
             Downloads.Jobs.Clear();
+            TestNavMark();
             TestUi2(work);
             TestUi3(work);
         }

@@ -25,7 +25,8 @@ namespace SOURDOH
         [X] TextBox txtSetSearch;
         [X] Button btnSetClear;
         [X] ScrollViewer setScroll;
-        [X] Border barSettings;
+        [X] Grid setNavArea;
+        NavMark _setMark;
 
         static string _setPage = "general";
         string _builtPage;
@@ -211,6 +212,7 @@ namespace SOURDOH
         {
             BuildSchema();
             setNav.Children.Clear();
+            _setMark = new NavMark(setNavArea, true);
             foreach (string[] p in SetPages)
             {
                 string id = p[0];
@@ -222,6 +224,7 @@ namespace SOURDOH
                 rb.Content = sp;
                 rb.Click += (s, e) => ShowSettingsPage(id);
                 setNav.Children.Add(rb);
+                _setMark.Follow(rb);
             }
             txtSetSearch.TextChanged += (s, e) =>
             {
@@ -247,9 +250,21 @@ namespace SOURDOH
             if (PageName(id) == null) id = "general";
             _setPage = id;
             if (txtSetSearch.Text.Length > 0) { string p = _page; _page = ""; txtSetSearch.Clear(); _page = p; }   // clearing alone must not build the page twice
-            RebuildSettingsPage();
+            _setMoves = _page == "settings";
+            try { RebuildSettingsPage(); } finally { _setMoves = false; }
             setScroll.ScrollToTop();
-            Anim.Enter(setPanel);
+            // the visible part of the page moves, not the page itself, which can be many screens long
+            UIElement view = setScroll.Template == null ? null : setScroll.Template.FindName("PART_ScrollContentPresenter", setScroll) as UIElement;
+            Anim.Enter(view ?? setPanel, 8, MarkSettingsPage);
+        }
+
+        bool _setMoves;         // the mark waits until the new page is there
+        void MarkSettingsPage()
+        {
+            RadioButton on = setNav.Children.Cast<RadioButton>().FirstOrDefault(r => r.IsChecked == true);
+            if (on == null) return;
+            if (on.IsVisible) on.BringIntoView();
+            _setMark.Go(on);
         }
 
         // opens a page and points at one setting (links in the guide)
@@ -280,14 +295,8 @@ namespace SOURDOH
             _memText = _contactText = _bridgeText = _bridgeIcon = null; _trustPanel = null; _toolRows.Clear(); _modeSeg = null; _gpuText = null;
             string q = (txtSetSearch.Text ?? "").Trim();
             foreach (RadioButton rb in setNav.Children) rb.IsChecked = q.Length == 0 && (string)rb.Tag == _setPage;   // results belong to no page
-            if (q.Length > 0) barSettings.Visibility = Visibility.Hidden;
-            else Disp().BeginInvoke(new Action(() =>
-            {
-                RadioButton on = setNav.Children.Cast<RadioButton>().FirstOrDefault(r => r.IsChecked == true);
-                if (on == null || _page != "settings") return;
-                on.BringIntoView();
-                Anim.Glide(barSettings, on, true);
-            }), DispatcherPriority.Loaded);
+            if (q.Length > 0) _setMark.Go(null);
+            else if (!_setMoves) MarkSettingsPage();
             if (q.Length > 0) { BuildSearchResults(q); ArrangeRows(); return; }
 
             string[] page = SetPages.First(p => p[0] == _setPage);
