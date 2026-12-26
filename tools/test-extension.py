@@ -8,6 +8,7 @@ Runs Microsoft Edge headless with a throw-away profile and the extension loaded,
   themes    the app's theme and accent on every page, changed while open, with an app that sends none or nonsense
   flow      buttons, keyboard, menus, cookies, starting a closed app, service worker stopped in between
   app       the same panel against the real SOURDOH.exe (needs --exe; --hid runs it on a desktop of its own)
+  readme    draws the panel for the README (only when asked for)
 Give each of several runs its own --lane number and they can run at the same time.
 Everything lives in out/ext-test. Real settings, browsers and ports are not touched."""
 import argparse, base64, hashlib, http.server, json, os, shutil, socket, struct, subprocess, sys, threading, time, urllib.parse, urllib.request
@@ -534,6 +535,15 @@ def test_app():
         p = popup(VIDEO, TITLE); settle(p); check('real app: downloaded before', p.until('!$("known").hidden', 3) and '3 Dec 2026' in p.js('$("known").innerText'), p.js('$("known").innerText')); p.shot('real-app-known-dark'); p.close()
     finally:
         P.kill() if A.hid else subprocess.run([exe[0], '--exit'], env=dict(os.environ, SOURDOH_DATA=data), timeout=15); P.wait(10)
+
+
+def test_readme():
+    """not a test: the panel as the README shows it (tools/readme-pictures), sharp enough for a big picture"""
+    options()
+    F.reset(); F.summary = 'Downloading 1 of 2'
+    F.jobs = [job('a', 'Sprite Fright', 'running', 78, statusText='Downloading', speed='12.1 MB/s', eta='0:07'), job('b', 'Sintel', 'done', 100)]
+    p = open_page(ext('popup.html') + '?' + urllib.parse.urlencode({'url': 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', 'title': 'Big Buck Bunny - YouTube', 'status': ''}), scale=3)
+    settle(p); time.sleep(0.5); p.shot('panel'); p.close(); check('the panel is drawn', os.path.getsize(os.path.join(SHOTS, 'panel.png')) > 20000)
 
 
 # ------------------------------------------------------------------ run

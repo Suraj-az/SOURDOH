@@ -40,6 +40,7 @@ namespace SOURDOH
         {
             string url = "https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PL1";
             string[] three = { "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "https://vimeo.com/76979871", "https://soundcloud.com/some-artist/a-rather-long-name-for-a-track-that-goes-on-and-on-until-it-has-to-be-cut-off-somewhere" };
+            if (st.StartsWith("readme-")) { TestReadme(st.Substring(7)); return; }      // Tests.Readme.cs
             bool queue = st.StartsWith("q-");
             GoTo(queue ? "queue" : "download");
             switch (st)
