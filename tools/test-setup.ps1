@@ -73,7 +73,7 @@ try {
             $t = Get-Date; Quiet
             Check 'it installs' ((Test-Path $app) -and (Get-Item $app).Length -lt 5MB) ('{0:0.0} s, program {1:0.0} MB, all {2:0} MB' -f ((Get-Date) - $t).TotalSeconds, ((Get-Item $app).Length / 1MB), ((Get-ChildItem $inst -Recurse -File | Measure-Object Length -Sum).Sum / 1MB))
             $say = @{ 'yt-dlp' = '--version'; 'ffmpeg' = '-version'; 'ffprobe' = '-version'; 'deno' = '--version' }
-            foreach ($n in $say.Keys) { $o = (& "$inst\bin\$n.exe" $say[$n] | Select-Object -First 1); Check "$n comes with it and runs" ($LASTEXITCODE -eq 0 -and $o -match '\d') $o }
+            foreach ($n in $say.Keys) { $o = @(& "$inst\bin\$n.exe" $say[$n])[0]; Check "$n comes with it and runs" ($LASTEXITCODE -eq 0 -and $o -match '\d') $o }
             $o = & "$inst\bin\deno.exe" eval 'console.log(6*7)'; Check 'Deno runs JavaScript' ($o -eq '42') $o
             Check 'the licenses are there' (@(Get-ChildItem "$inst\licenses" -File).Count -ge 7)
             Check 'nothing half-finished' (-not (Get-ChildItem $inst -Recurse -File | Where-Object { $_.Name -match '\.(new|old)$' }))
@@ -249,7 +249,7 @@ finally {
     foreach ($f in @(Get-ChildItem $box -Recurse -Filter settings.json -ErrorAction SilentlyContinue)) { $to = (Json $f.FullName).Download.Folder; if (-not "$to".StartsWith("$box\", 'OrdinalIgnoreCase')) { Check 'saves inside the test folder' $false "$($f.FullName): $to" } }
     $new = @(Strays | Where-Object { $before -notcontains $_ })
     Check 'nothing was left in the real Downloads folder' ((Test-Path $real) -and $new.Count -eq 0) ($new -join ', ')
-    if ($script:bad) { Get-Content "$data\logs\sourdoh-*.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 25 | ForEach-Object { $script:lines += "      $_" } } else { Start-Sleep 1; Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($script:bad) { if (Test-Path "$data\logs") { Get-Content "$data\logs\sourdoh-*.log" -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 25 | ForEach-Object { $script:lines += "      $_" } } } else { Start-Sleep 1; Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue }
     Keys
     $script:lines += "TOTAL $Part`: $(@($script:lines | Where-Object { $_ -like 'PASS*' }).Count) passed, $($script:bad) failed"
     [IO.File]::WriteAllLines($Out, [string[]]$script:lines)

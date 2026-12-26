@@ -65,7 +65,7 @@ async function check() {
   if (mine !== checking) return;
   $("test").disabled = false; $("pair").hidden = r.state !== "untrusted"; $("test").hidden = r.state === "untrusted";
   if (r.state === "ok") {
-    say("ok", "Connected", "Connected to SOURDOH " + r.version, r.ready ? "The extension talks only to the SOURDOH app on this PC." : "yt-dlp is missing. Open SOURDOH once to set it up.");
+    say("ok", "Connected", "Connected to SOURDOH " + r.version, r.ready ? "The extension talks only to the SOURDOH app on this PC." : "yt-dlp is missing. Open SOURDOH to get it back.");
     const p = await sourdohFetchPresets(); if (mine === checking) fillPresets(p);
   }
   else if (r.state === "untrusted") say("warn", "Not connected", "SOURDOH " + r.version + " doesn't know this extension yet", "Choose Connect here, then Allow in SOURDOH.");

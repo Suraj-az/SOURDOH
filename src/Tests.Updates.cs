@@ -147,7 +147,43 @@ namespace SOURDOH
                     reset(); gh.Files[txt] = Encoding.ASCII.GetBytes(Describe(key, "0.9.0", setup)); Updates.Check(false); PumpUntil(() => Updates.Step == UpdateStep.Idle, 5000);
                     Check("an older release is no update", Updates.Version == "" && Conf.S.H("Updates").S("Available") == "" && Updates.Error == "");
                     DateTime now = new DateTime(2026, 5, 5, 12, 0, 0);
-                    Check("once a day, also after the clock was changed", Updates.Due("", now) && !Updates.Due("2026-05-04 12:01", now) && Updates.Due("2026-05-04 12:00", now) && Updates.Due("2026-05-06 09:00", now));
+                    Check("once a day, also after the clock was changed", Updates.Due("", "day", now) && !Updates.Due("2026-05-04 12:01", "day", now) && Updates.Due("2026-05-04 12:00", "day", now) && Updates.Due("2026-05-06 09:00", "month", now));
+                    Check("once a week", !Updates.Due("2026-04-28 12:01", "week", now) && Updates.Due("2026-04-28 12:00", "week", now));
+                    Check("once a month, by the calendar", !Updates.Due("2026-04-05 12:01", "month", now) && Updates.Due("2026-04-05 12:00", "month", now) && Updates.Due("2026-01-31 08:00", "month", new DateTime(2026, 2, 28, 8, 0, 0)));
+
+                    // ---- by itself
+                    bool wasIn = AppPaths.Installed; Hash u = Conf.S.H("Updates");
+                    Func<string, bool> asks = last =>
+                    {
+                        Updates.ResetForTest(); reset(); gh.Files[txt] = Encoding.ASCII.GetBytes(Describe(key, "0.9.0", setup)); u["Last"] = last; u["Available"] = "";
+                        Updates.Tick(); PumpUntil(() => Updates.Step == UpdateStep.Idle, 5000);
+                        return gh.Seen.Count > 0;
+                    };
+                    try
+                    {
+                        AppPaths.Installed = true;
+                        string d2 = DateTime.Now.AddDays(-2).ToString("yyyy-MM-dd HH:mm", U.Inv), d9 = DateTime.Now.AddDays(-9).ToString("yyyy-MM-dd HH:mm", U.Inv);
+                        u["Auto"] = true; u["Every"] = "day"; bool day = asks(d2);
+                        u["Every"] = "week"; bool week = !asks(d2) && asks(d9);
+                        u["Every"] = "month"; bool month = !asks(d9) && asks("");
+                        u["Auto"] = false; bool off = !asks("");
+                        Check("it looks as often as chosen, and not at all when switched off", day && week && month && off, day + " " + week + " " + month + " " + off);
+                    }
+                    finally { AppPaths.Installed = wasIn; u["Auto"] = true; u["Every"] = "day"; u["Last"] = ""; }
+
+                    // ---- the choices of earlier builds
+                    string sf = AppPaths.SettingsFile, tmp = Path.Combine(work, "old-updates.json"); Hash keep = Conf.S; string got = "";
+                    try
+                    {
+                        AppPaths.SettingsFile = tmp;
+                        foreach (string mode in new[] { "off", "auto", "notify" })
+                        {
+                            File.WriteAllText(tmp, "{\"Updates\":{\"Mode\":\"" + mode + "\"}}"); Conf.Load();
+                            Hash n = Conf.S.H("Updates"); got += n.B("Auto") + "," + n.B("Install") + "," + n.S("Every") + "," + n.ContainsKey("Mode") + " ";
+                        }
+                    }
+                    finally { AppPaths.SettingsFile = sf; Conf.S = keep; }
+                    Check("earlier choices are kept", got == "False,False,day,False True,True,day,False True,False,day,False ", got);
                     Check("a wrong call to put an update in place changes nothing", Updates.Apply(new[] { "--apply-update" }) == 2 && Updates.Apply(new[] { "--apply-update", Path.Combine(work, "nothing.exe"), "1" }) == 3);
                 }
                 finally { Updates.Base = b0; Updates.Api = a0; Updates.Key = k0; Updates.PauseUnit = 500; Updates.ResetForTest(); }

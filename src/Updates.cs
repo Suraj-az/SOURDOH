@@ -100,7 +100,7 @@ namespace SOURDOH
 
         // what the About page shows; changes only on the UI thread
         public static UpdateStep Step;
-        public static bool Updating;                            // checking as part of an update, not just looking
+        public static bool Updating;                            // checking as part of an update, not just looking; stays with an error, for "Try again"
         public static string Version = "", Error = "";          // the newer version, "" when there is none
         public static long Size, Done;
         public static event Action Changed;
@@ -355,7 +355,7 @@ namespace SOURDOH
         }
 
         // ---------------------------------------------------------------- looking and installing
-        static void Load()
+        internal static void Load()
         {
             if (_loaded) return;
             _loaded = true;
@@ -375,7 +375,7 @@ namespace SOURDOH
             return true;
         }
 
-        static void End(string error) { Step = UpdateStep.Idle; Updating = false; Done = 0; Error = error ?? ""; Raise(); }
+        static void End(string error) { Step = UpdateStep.Idle; Updating = Updating && !string.IsNullOrEmpty(error); Done = 0; Error = error ?? ""; Raise(); }
 
         // on the UI thread: writes down the answer; false when there's nothing newer
         static bool Note(Release r)
@@ -408,7 +408,7 @@ namespace SOURDOH
                     bool newer = r != null && Note(r);
                     End(automatic ? "" : err);
                     if (!automatic || !newer) return;
-                    if (C.S("Mode") == "auto" && Unnoticed) Tick(); else Announce();
+                    if (C.B("Install") && Unnoticed) Tick(); else Announce();
                 });
             });
         }
@@ -536,10 +536,18 @@ namespace SOURDOH
         // nothing runs and the window is closed: nobody notices a restart
         static bool Unnoticed { get { return (AppCore.Main == null || !AppCore.Main.W.IsVisible) && Downloads.Count("running") == 0 && Downloads.Count("queued") == 0 && Converter.Running == 0; } }
 
-        internal static bool Due(string last, DateTime now)
+        internal static bool Due(string last, string every, DateTime now)
         {
             DateTime t;
-            return !DateTime.TryParseExact(last, "yyyy-MM-dd HH:mm", U.Inv, DateTimeStyles.None, out t) || now < t || now - t >= TimeSpan.FromHours(24);
+            if (!DateTime.TryParseExact(last, "yyyy-MM-dd HH:mm", U.Inv, DateTimeStyles.None, out t) || now < t) return true;
+            return now >= (every == "month" ? t.AddMonths(1) : t.AddDays(every == "week" ? 7 : 1));
+        }
+
+        // the schedule was changed in Settings: a check that is due now doesn't wait for the next round
+        internal static void ScheduleChanged()
+        {
+            if (_timer == null) return;
+            _timer.Stop(); _timer.Interval = TimeSpan.FromSeconds(2); _timer.Start();
         }
 
         // once at start-up, on the UI thread
@@ -573,12 +581,11 @@ namespace SOURDOH
 
         internal static void Tick()
         {
-            string mode = C.S("Mode");
-            if (mode == "off" || !Supported || !CanInstall || Step != UpdateStep.Idle || Net.SocksProxy) return;
-            if (Due(C.S("Last"), DateTime.Now)) { Check(true); return; }
+            if (!C.B("Auto") || !Supported || !CanInstall || Step != UpdateStep.Idle || Net.SocksProxy) return;
+            if (Due(C.S("Last"), C.S("Every"), DateTime.Now)) { Check(true); return; }
             // one try a day, so a failing one doesn't go on all day
             string today = DateTime.Now.ToString("yyyy-MM-dd", U.Inv);
-            if (mode != "auto" || Version.Length == 0 || !Unnoticed || C.S("Tried") == today) return;
+            if (!C.B("Install") || Version.Length == 0 || !Unnoticed || C.S("Tried") == today) return;
             C["Tried"] = today; Conf.SaveSoon();
             Install(true);
         }
@@ -587,7 +594,7 @@ namespace SOURDOH
         {
             if (Version.Length == 0 || C.S("Notified") == Version) return;
             C["Notified"] = Version; Conf.SaveSoon();
-            AppCore.Notify("SOURDOH " + Version + " is available", C.S("Mode") == "auto" ? "It installs itself while SOURDOH waits in the tray. Click to update now." : "Click to see what's new and update.", false, "about", null, false);
+            AppCore.Notify("SOURDOH " + Version + " is available", C.B("Install") ? "It installs itself while SOURDOH waits in the tray. Click to update now." : "Click to see what's new and update.", false, "about", null, false);
         }
 
         public static string LastCheck()

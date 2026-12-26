@@ -115,8 +115,8 @@ namespace SOURDOH
                     { "Enabled", true }, { "clip.download", "Ctrl+Alt+D" }, { "clip.open", "Ctrl+Alt+O" }, { "app.toggle", "Ctrl+Alt+S" }, { "queue.pause", "" } } },
                 { "Bridge", new Hash {
                     { "Enabled", true }, { "Port", 41717 }, { "AskNew", true }, { "Trusted", new List<object>() }, { "Protocol", true }, } },
-                // Mode: notify (look once a day and say so), auto (also install while unused), off
-                { "Updates", new Hash { { "Mode", "notify" }, { "Last", "" }, { "Available", "" }, { "Notified", "" }, { "Pending", "" }, { "Resume", "" }, { "Tried", "" } } },
+                // Auto: look every day, week or month (Every) and say so; Install: also install while unused
+                { "Updates", new Hash { { "Auto", true }, { "Every", "day" }, { "Install", false }, { "Last", "" }, { "Available", "" }, { "Notified", "" }, { "Pending", "" }, { "Resume", "" }, { "Tried", "" } } },
                 { "Tools", new Hash {
                     { "YtDlp", "" }, { "Ffmpeg", "" }, { "Channel", "stable" }, { "LastUpdate", "" }, { "JsRuntime", "auto" } } },
                 { "Advanced", new Hash { { "ExtraYtdlp", "" }, { "ExtraFfmpeg", "" }, { "KeepLogs", 30 }, { "HistoryMax", 1000 } } },
@@ -159,6 +159,12 @@ namespace SOURDOH
                 _unreadable = true;
                 Problem = "Your settings can't be read right now (" + ex.Message.TrimEnd('.') + "). SOURDOH uses the defaults until you restart it, and leaves the file alone.";
                 Log.Write(Problem, "warn");
+            }
+            Hash up = d.H("Updates");
+            if (up.ContainsKey("Mode"))     // one choice of three in earlier builds
+            {
+                if (up.S("Mode") == "off") up["Auto"] = false; else if (up.S("Mode") == "auto") up["Install"] = true;
+                up.Remove("Mode");
             }
             if (d.H("Download").S("Folder").Length == 0) d.H("Download")["Folder"] = AppPaths.DefaultDownloads();
             if (d.H("Download").S("Template").Trim() == DefaultTemplate) d.H("Download")["Template"] = "";   // older default: now implied by an empty box

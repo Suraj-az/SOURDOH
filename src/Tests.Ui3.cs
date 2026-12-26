@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
 
@@ -11,7 +12,8 @@ namespace SOURDOH
 {
     public partial class MainUi
     {
-        // screenshots: settings:<page>[:<scroll in pixels, or end>], settings:search=<words>, settings:show=<setting>, settings:demo
+        // screenshots: settings:<page>[:<scroll in pixels, or end>], settings:search=<words>, settings:show=<setting>, settings:demo,
+        // settings:about=<idle, uptodate, available, downloading, failed, checking or installing>
         internal void TestSettings(string[] parts)
         {
             if (parts[1].StartsWith("search=")) txtSetSearch.Text = parts[1].Substring(7);
@@ -26,10 +28,38 @@ namespace SOURDOH
                 UpdateToolRows();
                 _toolBusy = null;
             }
+            else if (parts[1].StartsWith("about=")) TestAbout(parts[1].Substring(6));
             else ShowSettingsPage(parts[1]);
             if (parts.Length < 3) return;
             setScroll.UpdateLayout();
             if (parts[2] == "end") setScroll.ScrollToEnd(); else setScroll.ScrollToVerticalOffset(U.ToNum(parts[2]));
+        }
+
+        // the About page of an installed copy in a given state; key: any 128 digits make this build one that updates itself
+        internal string TestAbout(string state)
+        {
+            AppPaths.Installed = true; if (Updates.Key.Length != 128) Updates.Key = new string('0', 128);
+            Updates.ResetForTest();
+            Conf.S.H("Updates")["Last"] = state == "idle" ? "" : DateTime.Now.Date.AddHours(9).AddMinutes(5).ToString("yyyy-MM-dd HH:mm", U.Inv);
+            Conf.S.H("Updates")["Available"] = "";
+            bool offer = state != "idle" && state != "uptodate" && state != "checking" && state != "failed";
+            Updates.Load();
+            if (offer) { Updates.Version = "9.8.7"; Updates.Size = 96L << 20; }
+            if (state == "checking") Updates.Step = UpdateStep.Checking;
+            if (state == "installing") Updates.Step = UpdateStep.Installing;
+            if (state == "downloading") { Updates.Step = UpdateStep.Downloading; Updates.Done = 41L << 20; }
+            if (state == "failed" || state == "notupdated") Updates.Error = "GitHub didn't answer after several tries. Your connection may be fine. Try again in a few minutes.";
+            if (state == "notupdated") Updates.Updating = true;
+            ShowSettingsPage("about");
+            return string.Join("|", ((int)_upRow.Icon.Text[0]).ToString("X4"), _upRow.Title.Text, _upGo.Visibility == Visibility.Visible ? AutomationProperties.GetName(_upGo) : "-", _upBar.Visibility == Visibility.Visible ? "bar" : "",
+                _aboutDot.Visibility == Visibility.Visible ? "dot" : "", _upNewsRow.Title.Text);
+        }
+        internal string TestSchedule(bool? on, string every)
+        {
+            if (on.HasValue && _upAuto.IsChecked != on) { _upAuto.IsChecked = on; _upAuto.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
+            if (every != null) Cb.Sel(_upEvery, every);
+            Hash u = Conf.S.H("Updates");
+            return u.B("Auto") + "|" + u.S("Every") + "|" + (_upEvery.Visibility == Visibility.Visible) + "|" + TestRowShown("Updates.Install");
         }
 
         internal string[] TestSetPages { get { return SetPages.Select(p => p[0]).ToArray(); } }
@@ -148,6 +178,27 @@ namespace SOURDOH
                 m.ShowSettingsPage("shortcuts");
                 Check("new keys are taken", m.TestCapture("app.find", "Ctrl+Shift+F9") == "Press keys…|True|Ctrl+Shift+F9" && Conf.S.H("Hotkeys").S("app.find") == "Ctrl+Shift+F9");
                 Check("the default keys leave nothing behind", m.TestCapture("app.find", "Ctrl+F") == "Press keys…|True|Ctrl+F" && !Conf.S.H("Hotkeys").ContainsKey("app.find"));
+
+                // ---- About
+                bool wasIn = AppPaths.Installed; string k0 = Updates.Key;
+                try
+                {
+                    string now = AppPaths.Version;
+                    var want = new Dictionary<string, string> {
+                        { "idle", "E895|Look for a new version|Check for updates|||What's new in " + now }, { "uptodate", "E73E|SOURDOH is up to date|Check for updates|||What's new in " + now },
+                        { "checking", "E895|Checking for updates…|Cancel|bar||What's new in " + now }, { "available", "E896|SOURDOH 9.8.7 is available|Update now||dot|What's new in 9.8.7" },
+                        { "downloading", "E896|Downloading SOURDOH 9.8.7|Cancel|bar|dot|What's new in 9.8.7" }, { "installing", "E896|Installing SOURDOH 9.8.7|-|bar|dot|What's new in 9.8.7" },
+                        { "failed", "E783|Couldn't check for updates|Try again|||What's new in " + now }, { "notupdated", "E783|Couldn't update SOURDOH|Try again||dot|What's new in 9.8.7" } };
+                    foreach (var w in want) { string got = m.TestAbout(w.Key); Check("About says how it is: " + w.Key, got == w.Value, got); }
+                    m.TestAbout("uptodate");
+                    string s1 = m.TestSchedule(null, null), s2 = m.TestSchedule(null, "week"), s3 = m.TestSchedule(false, null), s4 = m.TestSchedule(true, "month");
+                    Check("the update schedule: every day at first", s1 == "True|day|True|True", s1);
+                    Check("weekly and monthly can be chosen", s2 == "True|week|True|True" && s4 == "True|month|True|True", s2 + "  " + s4);
+                    Check("switched off, how often and installing are hidden", s3 == "False|week|False|False", s3);
+                    m.TestSchedule(null, "day");
+                }
+                finally { AppPaths.Installed = wasIn; Updates.Key = k0; Updates.ResetForTest(); Conf.S.H("Updates")["Last"] = ""; m.UpdateAboutPage(); }
+                Check("search finds the update schedule", m.TestSearch("weekly") > 0 && m.TestSearch("report a problem") > 0);
 
                 List<string> bad = m.TestBadGuideLinks();
                 Check("the guide only mentions settings that exist", bad.Count == 0, string.Join("; ", bad));
