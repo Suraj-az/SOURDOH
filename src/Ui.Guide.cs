@@ -91,7 +91,7 @@ namespace SOURDOH
                 G("One download", "Type a name in the File name box on the Download page. The line under it shows the name the file will get.")),
             new GuideSection("Installing and moving", "SOURDOH.exe",
                 G("One file", "SOURDOH.exe is the program, its installer and the extension. Installed, it is in the Start menu and in Windows' list of apps. Standalone, it keeps everything in a data folder beside it."),
-                G("Updating", "SOURDOH looks for a new version once a day. {page:about} updates it, or lets it update by itself. Settings, queue and history stay, and downloads go on afterwards."),
+                G("Updating", "SOURDOH looks for a new version every day, week or month, as you choose in {page:about}. One click there installs it, or let it install updates by itself. Settings, queue and history stay, and downloads go on afterwards."),
                 G("After an update", "Press the reload arrow of the extension on the browser's extensions page."),
                 G("Another PC", "{page:advanced} exports and imports your settings, presets and shortcuts as one file.")),
             new GuideSection("Links and commands", "For scripts and other apps",

@@ -59,11 +59,12 @@ namespace SOURDOH
             new[] { "tools", "JavaScript runtime", "javascript runtime deno node bun install" },
             new[] { "performance", "Memory", "memory ram" },
             new[] { "advanced", "Export, import or reset settings", "export import reset backup defaults settings file" },
-            new[] { "about", "Version and installation", "version about install uninstall update installed standalone portable" },
-            new[] { "about", "Updates", "update updates new version automatic check install download release" },
-            new[] { "about", "Buy me a coffee", "support donate coffee thank free open source github" },
+            new[] { "about", "Version and installation", "version about install uninstall update installed copy" },
+            new[] { "about", "Updates", "update updates new version automatic automatically check install download release daily weekly monthly schedule" },
+            new[] { "about", "Buy me a coffee", "support donate coffee thank free" },
+            new[] { "about", "Source code and problem reports", "source code open source github report problem bug issue idea" },
             new[] { "about", "Data folder and logs", "data folder logs log settings queue history" },
-            new[] { "about", "Licenses", "license licence yt-dlp ffmpeg credits" },
+            new[] { "about", "Licenses", "license licence yt-dlp ffmpeg deno credits third party" },
             new[] { "changelog", "Changelog", "changelog changes what's new version" } };
 
         class SDef
@@ -219,7 +220,17 @@ namespace SOURDOH
                 StackPanel sp = new StackPanel { Orientation = Orientation.Horizontal };
                 sp.Children.Add(new TextBlock { Text = p[2], Style = (Style)Br("Ico"), Width = 26, FontSize = 13 });
                 sp.Children.Add(new TextBlock { Text = p[1] });
-                rb.Content = sp;
+                if (id == "about")
+                {
+                    // a dot while a new version waits
+                    DockPanel dp = new DockPanel();
+                    _aboutNav = rb;
+                    _aboutDot = Res(new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, VerticalAlignment = VerticalAlignment.Center, Margin = T(0, 0, 2, 0), Visibility = Visibility.Collapsed }, System.Windows.Shapes.Shape.FillProperty, "Accent");
+                    DockPanel.SetDock(_aboutDot, Dock.Right);
+                    dp.Children.Add(_aboutDot); dp.Children.Add(sp);
+                    rb.Content = dp;
+                }
+                else rb.Content = sp;
                 rb.Click += (s, e) => ShowSettingsPage(id);
                 setNav.Children.Add(rb);
             }
@@ -230,6 +241,7 @@ namespace SOURDOH
             };
             txtSetSearch.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape && txtSetSearch.Text.Length > 0) { txtSetSearch.Clear(); e.Handled = true; } };
             btnSetClear.Click += (s, e) => { txtSetSearch.Clear(); txtSetSearch.Focus(); };
+            UpdateAboutPage();
             setPanel.SizeChanged += (s, e) => { if (e.WidthChanged) ArrangeRows(); };
             W.Closing += (s, e) => { SaveEdit(); CancelCapture(); };
             Encoders.Ready += UpdateGpuRow;
@@ -277,7 +289,7 @@ namespace SOURDOH
             _builtPage = _setPage;
             setPanel.Children.Clear();
             _rows.Clear();
-            _memText = _contactText = _bridgeText = _bridgeIcon = null; _trustPanel = null; _toolRows.Clear(); _modeSeg = null; _gpuText = null;
+            _memText = _contactText = _bridgeText = _bridgeIcon = null; _trustPanel = null; _toolRows.Clear(); _modeSeg = null; _gpuText = null; _upRow = null;
             string q = (txtSetSearch.Text ?? "").Trim();
             foreach (RadioButton rb in setNav.Children) rb.IsChecked = q.Length == 0 && (string)rb.Tag == _setPage;   // results belong to no page
             if (q.Length > 0) barSettings.Visibility = Visibility.Hidden;
@@ -1167,103 +1179,186 @@ namespace SOURDOH
         }
 
         // ---------------------------------------------------------------- About
-        static string InstallState { get { return AppPaths.Installed ? "Installed" : AppPaths.Portable ? "Standalone" : "Not installed"; } }
+        static string InstallState { get { return AppPaths.Installed ? "Installed" : "Not installed"; } }
+
+        const string Online = "\uE8A7";         // the button opens a web page
+
+        // icon and text of a button; an icon that says "opens a web page" stands behind the text
+        static void Label(Button b, string text, string icon = null)
+        {
+            TextBlock t = new TextBlock { Text = text };
+            if (icon == null) b.Content = text;
+            else
+            {
+                TextBlock i = new TextBlock { Text = icon, Style = (Style)Br("Ico"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                bool after = icon == Online;
+                i.Margin = after ? T(8, 1, 0, 0) : T(0, 1, 8, 0);
+                StackPanel sp = new StackPanel { Orientation = Orientation.Horizontal };
+                sp.Children.Add(after ? t : i); sp.Children.Add(after ? i : t);
+                b.Content = sp;
+            }
+            AutomationProperties.SetName(b, text);
+        }
+
+        Button LabelBtn(string text, string icon, Action click, string name = null)
+        {
+            Button b = RowBtn(text, click);
+            Label(b, text, icon);
+            if (name != null) AutomationProperties.SetName(b, name);
+            return b;
+        }
+
+        // logo, name and one line; the coffee button sits on the right, or under the text where there's no room
+        Border AboutHero()
+        {
+            Grid g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition()); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.Children.Add(Res(new Image { Width = 72, Height = 72, Margin = T(0, 0, 24, 0) }, Image.SourceProperty, "Logo"));
+            StackPanel names = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = T(0, 0, 16, 0) };
+            names.Children.Add(new TextBlock { Text = "SOURDOH", FontSize = 20, FontWeight = FontWeights.SemiBold });
+            names.Children.Add(new TextBlock { Text = "by Suraj.az", FontSize = 14, Margin = T(0, 2, 0, 0) });
+            names.Children.Add(new TextBlock { Text = "Download video and audio, and convert media files", Style = (Style)Br("RowSub"), Margin = T(0, 6, 0, 0) });
+            Grid.SetColumn(names, 1); g.Children.Add(names);
+            Button coffee = new Button { Style = (Style)Br("Ghost"), Padding = T(0, 0, 0, 0), ToolTip = "Opens buymeacoffee.com in your browser", Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center };
+            using (Stream png = typeof(MainUi).Assembly.GetManifestResourceStream("coffee.png"))
+                coffee.Content = new Image { Source = System.Windows.Media.Imaging.BitmapFrame.Create(png, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad), Width = 180, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode((Image)coffee.Content, BitmapScalingMode.HighQuality);
+            AutomationProperties.SetName(coffee, "Buy me a coffee");
+            coffee.Click += (s, e) => Shell.Open(Updates.Coffee);
+            Grid.SetColumn(coffee, 2); g.Children.Add(coffee);
+            g.SizeChanged += (s, e) =>
+            {
+                bool under = g.ActualWidth < 500;
+                if (!e.WidthChanged || Grid.GetRow(coffee) == (under ? 1 : 0)) return;
+                Grid.SetRow(coffee, under ? 1 : 0); Grid.SetColumn(coffee, under ? 1 : 2);
+                coffee.HorizontalAlignment = under ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+                coffee.Margin = T(0, under ? 14 : 0, 0, 0);
+            };
+            return new Border { Style = (Style)Br("CardBorder"), Padding = T(28, 26, 24, 26), Child = g };
+        }
 
         void BuildAboutPage()
         {
-            DockPanel head = new DockPanel();
-            head.Children.Add(Res(new Image { Width = 64, Height = 64, Margin = T(0, 0, 20, 0) }, Image.SourceProperty, "Logo"));
-            StackPanel names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            names.Children.Add(new TextBlock { Text = "SOURDOH", FontSize = 20, FontWeight = FontWeights.SemiBold });
-            names.Children.Add(new TextBlock { Text = "by Suraj.az", FontSize = 14, Margin = T(0, 1, 0, 0) });
-            names.Children.Add(new TextBlock { Text = "Download video and audio, and convert media files", Style = (Style)Br("RowSub"), Margin = T(0, 4, 12, 0) });
-            head.Children.Add(names);
-            setPanel.Children.Add(new Border { Style = (Style)Br("CardBorder"), Padding = T(24, 20, 24, 20), Child = head });
+            setPanel.Children.Add(AboutHero());
 
             StackPanel c = Sec("Updates");
-            _upWhat = RowBtn("What's new", () => Shell.Open(Updates.Project + "/releases/tag/v" + Updates.Version), "What's new in the new version");
             _upGo = RowBtn("Check for updates", UpdateButton);
-            StackPanel both = new StackPanel { Orientation = Orientation.Horizontal };
-            _upWhat.Margin = T(0, 0, 8, 0);
-            both.Children.Add(_upWhat); both.Children.Add(_upGo);
-            _upRow = MakeRow("\uE895", "", "", both);
+            _upRow = MakeRow("\uE895", "", "", _upGo);
             _upBar = new ProgressBar { Height = 3, Margin = T(0, 8, 16, 2), Visibility = Visibility.Collapsed };
             _upRow.Text.Children.Insert(2, _upBar);
             AddRow(c, _upRow);
-            if (Updates.CanInstall)
-                AddRow(c, SettingRow(new SDef { Page = "about", Section = "Updates", Path = "Updates.Mode", Kind = "choice", Icon = "\uE823", Label = "Automatic updates",
-                    Hint = "SOURDOH looks once a day. Installing by itself waits until the window is closed and nothing is running.",
-                    Choices = new[] { "notify", "Tell me", "auto", "Install by itself", "off", "Off" } }));
-            UpdateAboutPage();
-
-            c = Sec("Support");
-            Button coffee = new Button { Style = (Style)Br("Ghost"), Padding = T(0, 0, 0, 0), ToolTip = "Opens buymeacoffee.com in your browser", Cursor = System.Windows.Input.Cursors.Hand };
-            using (Stream png = typeof(MainUi).Assembly.GetManifestResourceStream("coffee.png"))
-                coffee.Content = new Image { Source = System.Windows.Media.Imaging.BitmapFrame.Create(png, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad), Width = 150, Stretch = Stretch.Uniform };
-            AutomationProperties.SetName(coffee, "Buy me a coffee");
-            coffee.Click += (s, e) => Shell.Open(Updates.Coffee);
-            AddRow(c, MakeRow("\uEB51", "SOURDOH is free and open source", "If it saves you time, you can buy me a coffee. Thank you!", coffee));
-            AddRow(c, MakeRow("\uE943", "Source code, problems and ideas", "github.com/Suraj-az/SOURDOH", RowBtn("Open GitHub", () => Shell.Open(Updates.Project))));
-
-            c = Sec("This copy");
-            AddRow(c, MakeRow("\uE8C8", "Version " + AppPaths.Version, "Copies the versions of SOURDOH, yt-dlp, FFmpeg and Windows, for a problem report.", RowBtn("Copy", () => { AppCore.SetClipboard(VersionText()); Toast("Versions copied"); }, "Copy versions")));
-            string where = AppPaths.Installed ? "In the Start menu and in Windows' list of apps."
-                : AppPaths.Portable ? "Runs from its own folder and keeps everything in the data folder beside it."
-                : Setup.IsInstalled ? "You opened a copy. Another SOURDOH is installed on this PC." : "Runs from " + AppPaths.ExeDir + ".";
-            Button act = AppPaths.Installed ? RowBtn("Uninstall…", () => RunSelf("--uninstall")) : RowBtn(Setup.IsInstalled ? "Update installed…" : "Install…", () => RunSelf("--setup"), null, true);
-            AddRow(c, MakeRow("\uE7B8", InstallState, where, act));
-            AddRow(c, MakeRow("\uE8B7", "Program folder", AppPaths.ExeDir, RowBtn("Open folder", () => Shell.Reveal(AppPaths.Exe), "Open program folder")));
+            Button copy = null;
+            copy = LabelBtn("Copy version", "\uE8C8", () =>
+            {
+                AppCore.SetClipboard(VersionText());
+                Label(copy, "Copied", "\uE73E");
+                DispatcherTimer t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+                t.Tick += (s, e) => { t.Stop(); Label(copy, "Copy version", "\uE8C8"); };
+                t.Start();
+            });
+            AddRow(c, MakeRow("\uE946", "Version " + AppPaths.Version, "Copies it with the versions of yt-dlp, FFmpeg and Windows, for a problem report.", copy));
+            _upNews = RowBtn("Changelog", () => { if (Updates.Version.Length > 0) Shell.Open(Updates.Project + "/releases/tag/v" + Updates.Version); else ShowSettingsPage("changelog"); });
+            _upNewsRow = MakeRow("\uE81C", "", "", _upNews);
+            AddRow(c, _upNewsRow);
+            if (Updates.Supported && Updates.CanInstall)
+            {
+                AddRow(c, ScheduleRow());
+                AddRow(c, SettingRow(new SDef { Page = "about", Section = "Updates", Path = "Updates.Install", Kind = "bool", Icon = "\uE896", Label = "Install updates automatically", Needs = "Updates.Auto",
+                    Hint = "SOURDOH waits until its window is closed and nothing is running.", After = Updates.ScheduleChanged }));
+            }
 
             c = Sec("Help");
-            AddRow(c, MakeRow("\uE82D", "Guide", "How SOURDOH does things, and what to try when a download fails.", RowBtn("Open Guide", () => ShowSettingsPage("guide"))));
-            AddRow(c, MakeRow("\uE81C", "What's new", "What changed in each version.", RowBtn("Changelog", () => ShowSettingsPage("changelog"))));
+            _guideBtn = RowBtn("Open Guide", () => ShowSettingsPage("guide"));
+            AddRow(c, MakeRow("\uE82D", "Guide", "Shortcuts, tips, and what to try when a download fails.", _guideBtn));
 
-            c = Sec("Your files");
-            AddRow(c, MakeRow("\uE713", "Settings, queue and history", AppPaths.Data, RowBtn("Open folder", () => Shell.Open(AppPaths.Data), "Open data folder")));
-            AddRow(c, MakeRow("\uE9F9", "Logs", AppPaths.Logs, RowBtn("Open folder", () => Shell.Open(AppPaths.Logs), "Open logs")));
+            c = Sec("Source code");
+            AddRow(c, MakeRow("\uE943", "SOURDOH on GitHub", "Free and open source under the GNU General Public License v3.0.", LabelBtn("Open GitHub", Online, () => Shell.Open(Updates.Project))));
+            AddRow(c, MakeRow("\uEBE8", "Report a problem", "Opens a new issue on GitHub. Nothing is sent until you submit it.", LabelBtn("New issue", Online, () => Shell.Open(Updates.Project + "/issues/new"))));
+
+            c = Sec("Troubleshooting");
+            AddRow(c, MakeRow("\uE90F", "Updates & tools", "Check yt-dlp, FFmpeg and the JavaScript runtime.", RowBtn("Open", () => ShowSettingsPage("tools"), "Open Updates & tools")));
+            AddRow(c, MakeRow("\uE9F9", "Log folder", AppPaths.Logs, RowBtn("Open folder", () => Shell.Open(AppPaths.Logs), "Open log folder")));
+            AddRow(c, MakeRow("\uE8B7", "Settings, queue and history", AppPaths.Data, RowBtn("Open folder", () => Shell.Open(AppPaths.Data), "Open data folder")));
+            AddRow(c, MakeRow("\uE777", "Reset all settings", "Every setting goes back to its default. Your queue, history and files stay.", RowBtn("Reset…", ResetSettings, "Reset all settings")));
+            if (AppPaths.Installed) AddRow(c, MakeRow("\uE74D", "Uninstall SOURDOH", "Files you downloaded stay where they are.", RowBtn("Uninstall…", () => RunSelf("--uninstall"), "Uninstall SOURDOH")));
 
             c = Sec("Built on");
-            AddRow(c, MakeRow("\uE896", "yt-dlp", "Reads the sites and downloads. Public domain (Unlicense).", RowBtn("Website", () => Shell.Open("https://github.com/yt-dlp/yt-dlp"), "yt-dlp website")));
-            AddRow(c, MakeRow("\uE8AB", "FFmpeg", "Joins, converts and measures media. LGPL or GPL, depending on the build you use.", RowBtn("Website", () => Shell.Open("https://ffmpeg.org"), "FFmpeg website")));
-            setPanel.Children.Add(new TextBlock { Text = "SOURDOH runs both as separate programs. They are not part of SOURDOH.exe and keep their own licenses.", Style = (Style)Br("Hint"), Margin = T(2, 10, 0, 0) });
+            string lic = Path.Combine(AppPaths.ExeDir, "licenses");
+            bool here = Directory.Exists(lic);
+            AddRow(c, MakeRow("\uE8F1", "yt-dlp, FFmpeg and Deno", "These free programs come with SOURDOH and do much of the work. Each keeps its own license.",
+                LabelBtn("Licenses", here ? null : Online, () => Shell.Open(here ? lic : Updates.Project + "/blob/main/THIRD-PARTY.md"))));
+            UpdateAboutPage();
         }
 
-        SRow _upRow; Button _upGo, _upWhat; ProgressBar _upBar;
+        // the switch, with how often to its left while it's on
+        SRow ScheduleRow()
+        {
+            SDef auto = new SDef { Page = "about", Section = "Updates", Path = "Updates.Auto", Kind = "bool", After = Updates.ScheduleChanged },
+                 every = new SDef { Page = "about", Section = "Updates", Path = "Updates.Every", Kind = "choice", After = Updates.ScheduleChanged };
+            _upEvery = Calm(new ComboBox { Width = 112 });
+            Cb.Fill(_upEvery, "day", "Daily", "week", "Weekly", "month", "Monthly");
+            Cb.Sel(_upEvery, U.Str(Get(every.Path)));
+            AutomationProperties.SetName(_upEvery, "How often to check for updates");
+            _upEvery.SelectionChanged += (s, e) => Put(every, Cb.Val(_upEvery));
+            _upAuto = new CheckBox { Style = (Style)Br("RowSwitch"), IsChecked = U.ToBool(Get(auto.Path)) };
+            AutomationProperties.SetName(_upAuto, "Check for updates automatically");
+            _upAuto.Click += (s, e) => { Put(auto, _upAuto.IsChecked == true); Show(_upEvery, _upAuto.IsChecked == true); };
+            StackPanel both = Side(_upEvery, _upAuto);
+            _upAuto.Margin = T(16, 0, 0, 0);
+            SRow r = MakeRow("\uE895", "Check for updates automatically", "SOURDOH only asks GitHub for the newest version number.", both);
+            Show(_upEvery, _upAuto.IsChecked == true);
+            return r;
+        }
+
+        SRow _upRow, _upNewsRow; Button _upGo, _upNews, _guideBtn; ProgressBar _upBar; ComboBox _upEvery; CheckBox _upAuto;
+        RadioButton _aboutNav; System.Windows.Shapes.Ellipse _aboutDot;
 
         internal void OpenSettingsPage(string page) { ShowSettingsPage(page); }
 
         void UpdateButton()
         {
+            bool newer = Updates.Version.Length > 0;
             if (Updates.Step != UpdateStep.Idle) { Updates.Cancel(); return; }
-            if (!Updates.Supported || Updates.Version.Length > 0 && !Updates.CanInstall) { Shell.Open(Updates.Project + "/releases/latest"); return; }
-            if (Updates.Version.Length == 0) { Updates.Check(false); return; }
+            if (!Updates.Supported) { Shell.Open(Updates.Project + "/releases"); return; }
+            if (!newer || Updates.Error.Length > 0 && !Updates.Updating) { Updates.Check(false); return; }
+            if (!Updates.CanInstall) { Shell.Open(Updates.Project + "/releases/tag/v" + Updates.Version); return; }
             int conv = Converter.Running;
             if (conv > 0 && Ask("Update now?", "SOURDOH restarts for the update, and that stops " + (conv == 1 ? "the running conversion" : conv + " running conversions") + ". Downloads go on where they stopped.", new[] { "Update now", "Not now" }) != "Update now") return;
             Updates.Install(false);
         }
 
-        // the first row of About › Updates: what is known, what goes on, and the one thing to do about it
+        // what is known about updates: the dot in the navigation and, on the About page, the status with the one thing to do about it
         internal void UpdateAboutPage()
         {
+            Updates.Load();
+            bool newer = Updates.Version.Length > 0;
+            if (_aboutDot != null) { Show(_aboutDot, newer); AutomationProperties.SetName(_aboutNav, newer ? "About, an update is available" : "About"); }
             if (_upRow == null) return;
             UpdateStep st = Updates.Step;
-            bool newer = Updates.Version.Length > 0, busy = st != UpdateStep.Idle, load = st == UpdateStep.Downloading && Updates.Done > 0 && Updates.Size > 0;
-            string last = Updates.LastCheck(), size = Updates.Size > 0 ? U.FormatBytes(Updates.Size) : "";
-            Set(_upRow.Title, !Updates.Supported ? "SOURDOH " + AppPaths.Version : st == UpdateStep.Checking ? "Looking for updates…" : st == UpdateStep.Downloading ? "Downloading SOURDOH " + Updates.Version : st == UpdateStep.Installing ? "Installing SOURDOH " + Updates.Version
-                : newer ? "SOURDOH " + Updates.Version + " is available" : last.Length > 0 ? "SOURDOH is up to date" : "SOURDOH " + AppPaths.Version);
-            _upRow.Hint(st == UpdateStep.Checking ? "Asking GitHub for the newest version." : load ? U.F(Math.Floor(100.0 * Updates.Done / Updates.Size), "0") + "% of " + size : st == UpdateStep.Downloading ? "Connecting to GitHub…"
-                : st == UpdateStep.Installing ? "SOURDOH restarts in a moment." : !Updates.Supported ? "This build can't update itself. New versions are on GitHub."
-                : newer ? "You have " + AppPaths.Version + "." + (Updates.CanInstall ? (size.Length > 0 ? " The download is " + size + "." : "") + " SOURDOH restarts, and downloads go on where they stopped." : " Get it from GitHub.")
-                : last.Length > 0 ? "You have the newest version, " + AppPaths.Version + ". " + last : "Looks for a newer version on GitHub.");
-            _upRow.Error(busy ? null : Updates.Error);
+            bool busy = st != UpdateStep.Idle, load = st == UpdateStep.Downloading && Updates.Done > 0 && Updates.Size > 0, failed = !busy && Updates.Error.Length > 0, sup = Updates.Supported, primary = false;
+            string last = Updates.LastCheck(), name = "SOURDOH " + Updates.Version, size = Updates.Size > 0 ? U.FormatBytes(Updates.Size) : "", icon, title, sub, label, mark = null;
+            const string restart = "SOURDOH closes for a moment and opens again when it's done.";
+            if (!sup) { icon = "\uE896"; title = "New versions"; sub = "This build doesn't update itself. New versions are published on GitHub."; label = "Releases"; mark = Online; }
+            else if (st == UpdateStep.Checking) { icon = "\uE895"; title = "Checking for updates…"; sub = last.Length > 0 ? last : "Asking GitHub for the newest version."; label = "Cancel"; }
+            else if (st == UpdateStep.Downloading) { icon = "\uE896"; title = "Downloading " + (newer ? name : "the update"); sub = load ? U.FormatBytes(Updates.Done) + " of " + size : "Connecting to GitHub…"; label = "Cancel"; }
+            else if (st == UpdateStep.Installing) { icon = "\uE896"; title = "Installing " + name; sub = restart; label = "Cancel"; }
+            else if (failed) { icon = "\uE783"; title = Updates.Updating ? "Couldn't update SOURDOH" : "Couldn't check for updates"; sub = Updates.Error; label = "Try again"; }
+            else if (newer && Updates.CanInstall) { icon = "\uE896"; title = name + " is available"; sub = (size.Length > 0 ? size + ". " : "") + restart; label = "Update now"; primary = true; }
+            else if (newer) { icon = "\uE896"; title = name + " is available"; sub = "This copy isn't installed. Get the new version from GitHub."; label = "Download"; mark = Online; primary = true; }
+            else if (last.Length > 0) { icon = "\uE73E"; title = "SOURDOH is up to date"; sub = last; label = "Check for updates"; }
+            else { icon = "\uE895"; title = "Look for a new version"; sub = "SOURDOH hasn't checked yet."; label = "Check for updates"; }
+            Set(_upRow.Icon, icon); Set(_upRow.Title, title); _upRow.Hint(sub);
             Show(_upBar, busy);
             _upBar.IsIndeterminate = busy && !load;
             if (load) _upBar.Value = 100.0 * Updates.Done / Updates.Size;
-            string label = busy ? "Cancel" : !Updates.Supported ? "Open GitHub" : !newer ? "Check for updates" : Updates.CanInstall ? "Update now" : "Get it";
-            _upGo.Content = label; AutomationProperties.SetName(_upGo, label);
-            _upGo.Style = (Style)Br(newer && !busy ? "RowPrimary" : "RowButton");
+            if (AutomationProperties.GetName(_upGo) != label || !(_upGo.Content is string) != (mark != null)) Label(_upGo, label, mark);
+            _upGo.Style = (Style)Br(primary ? "RowPrimary" : "RowButton");
             Show(_upGo, st != UpdateStep.Installing);
-            Show(_upWhat, newer && !busy);
+            Set(_upNewsRow.Title, "What's new in " + (newer ? Updates.Version : AppPaths.Version));
+            _upNewsRow.Hint(newer ? "See what changed before you update." : "See what changed in each version.");
+            if (_upNews.Content is string != !newer) Label(_upNews, "Changelog", newer ? Online : null);
+            _guideBtn.Style = (Style)Br(primary ? "RowButton" : "RowPrimary");      // one button on the page stands out
         }
 
         static string VersionText()
