@@ -10,6 +10,8 @@ if (-not (Test-Path $csc)) { throw 'The .NET Framework C# compiler (csc.exe) was
 $src = Join-Path $PSScriptRoot 'src'
 $assets = Join-Path $PSScriptRoot 'assets'
 New-Item -ItemType Directory -Force -Path $assets | Out-Null
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+New-Item -ItemType Directory -Force -Path (Split-Path $Out -Parent) | Out-Null
 $refs = @("$fw\WPF\PresentationFramework.dll", "$fw\WPF\PresentationCore.dll", "$fw\WPF\WindowsBase.dll", "$fw\System.Xaml.dll",
     'System.dll', 'System.Core.dll', 'Microsoft.VisualBasic.dll')
 # Windows notifications with buttons use the Windows Runtime; its metadata ships with Windows 10/11
