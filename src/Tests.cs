@@ -189,9 +189,15 @@ namespace SOURDOH
             Check("custom format + extras args", ca.Contains("137+140") && ca.Contains("--embed-subs") && ca.Contains("no-keep-subs") && ca.Contains("--sponsorblock-remove") && ca.Contains("*1:00-inf"), U.ArgString(ca));
         }
 
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool yes);
         static void TestProcesses()
         {
             Section("processes, job objects, CPU cap");
+            // nobody may end up outside: a suspended program that isn't in its job when SOURDOH ends stays for good and keeps its file locked
+            bool born = false;
+            ChildProc.TestCreated = (job, proc) => { bool yes; born = IsProcessInJob(proc, job, out yes) && yes; };
+            try { ChildProc.Run(Path.Combine(Environment.SystemDirectory, "cmd.exe"), new[] { "/c", "exit" }, 10000); } finally { ChildProc.TestCreated = null; }
+            Check("a program belongs to its job from its first moment", born);
             RunResult r = ChildProc.Run("cmd.exe", new[] { "/c", "echo hello & echo err 1>&2" }, 10000);
             Check("capture stdout/stderr", r.ExitCode == 0 && r.StdOut.Trim() == "hello" && r.StdErr.Trim() == "err", r.StdOut.Trim() + " / " + r.StdErr.Trim());
             r = ChildProc.Run("cmd.exe", new[] { "/c", "exit 3" }, 10000);

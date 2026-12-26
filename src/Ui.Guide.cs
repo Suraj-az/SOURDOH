@@ -210,7 +210,8 @@ namespace SOURDOH
         internal static readonly string[][] Changes = {
             new[] { "1.0.1",
                 "The highlight of the selected tab stays in its place and no longer crosses the other names. Only the small line below it slides.",
-                "Check for updates automatically is one list now: Off, Daily, Weekly or Monthly." },
+                "Check for updates automatically is one list now: Off, Daily, Weekly or Monthly.",
+                "A helper program can no longer stay behind when SOURDOH closes at the wrong moment. It kept its file locked, so uninstalling left it in the temporary folder." },
             new[] { "1.0.0",
                 "Download video, audio, thumbnails and subtitles from about 1,750 sites, with presets, playlists and channels.",
                 "A queue that pauses, goes on after a restart, keeps quiet hours and waits when the drive runs low.",

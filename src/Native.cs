@@ -28,8 +28,9 @@ namespace SOURDOH
 
     public class RunResult { public int ExitCode; public string StdOut = "", StdErr = ""; public bool TimedOut; public string StartError; }
 
-    // A child process started suspended, placed in its own job object (so the whole tree - e.g. yt-dlp's
+    // A child process started suspended inside its own job object (so the whole tree - e.g. yt-dlp's
     // PyInstaller child and the ffmpeg it spawns - can be capped, frozen and killed together), then resumed.
+    // It's in the job from its first moment: put there afterwards, it stayed behind, suspended for good, when SOURDOH ended in between.
     // Output is read on background threads and handed out line by line (UTF-8).
     public sealed class ChildProc : IDisposable
     {
@@ -38,6 +39,7 @@ namespace SOURDOH
         public int Pid { get; private set; }
         public bool Killed { get; private set; }
         static readonly object CreateLock = new object();
+        internal static Action<IntPtr, IntPtr> TestCreated;
 
         public static ChildProc Start(string exe, IList<string> args, string workDir, Limits limits, IDictionary<string, string> env,
                                       Action<string> onOut, Action<string> onErr)
@@ -80,9 +82,9 @@ namespace SOURDOH
 
             IntPtr outR, outW, errR = IntPtr.Zero, errW = IntPtr.Zero, nul;
             N.SECURITY_ATTRIBUTES sa = new N.SECURITY_ATTRIBUTES(); sa.nLength = Marshal.SizeOf(sa); sa.bInheritHandle = true;
-            IntPtr envBlock = IntPtr.Zero, attr = IntPtr.Zero, handleArr = IntPtr.Zero;
+            IntPtr envBlock = IntPtr.Zero, attr = IntPtr.Zero, handleArr = IntPtr.Zero, jobArr = IntPtr.Zero;
             N.PROCESS_INFORMATION pi;
-            bool started = false;
+            bool started = false, inJob = false;
             lock (CreateLock)
             {
                 if (!N.CreatePipe(out outR, out outW, ref sa, 0)) throw new InvalidOperationException("CreatePipe failed.");
@@ -101,13 +103,15 @@ namespace SOURDOH
                     si.StartupInfo.hStdInput = nul; si.StartupInfo.hStdOutput = outW; si.StartupInfo.hStdError = sepErr ? errW : outW;
                     // only these handles are inherited, so pipes of parallel jobs never leak into each other
                     IntPtr size = IntPtr.Zero;
-                    N.InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+                    N.InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
                     attr = Marshal.AllocHGlobal(size);
-                    if (!N.InitializeProcThreadAttributeList(attr, 1, 0, ref size)) throw new InvalidOperationException("InitializeProcThreadAttributeList failed.");
+                    if (!N.InitializeProcThreadAttributeList(attr, 2, 0, ref size)) throw new InvalidOperationException("InitializeProcThreadAttributeList failed.");
                     handleArr = Marshal.AllocHGlobal(IntPtr.Size * inherit.Count);
                     for (int i = 0; i < inherit.Count; i++) Marshal.WriteIntPtr(handleArr, i * IntPtr.Size, inherit[i]);
                     if (!N.UpdateProcThreadAttribute(attr, 0, (IntPtr)0x20002, handleArr, (IntPtr)(IntPtr.Size * inherit.Count), IntPtr.Zero, IntPtr.Zero))
                         throw new InvalidOperationException("UpdateProcThreadAttribute failed.");
+                    jobArr = Marshal.AllocHGlobal(IntPtr.Size); Marshal.WriteIntPtr(jobArr, _job);
+                    inJob = N.UpdateProcThreadAttribute(attr, 0, (IntPtr)0x2000D, jobArr, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero);   // PROC_THREAD_ATTRIBUTE_JOB_LIST
                     si.lpAttributeList = attr;
                     envBlock = BuildEnv(env);
                     uint flags = 0x4 | 0x08000000 | 0x80000 | 0x400; // SUSPENDED | NO_WINDOW | EXTENDED_STARTUPINFO | UNICODE_ENVIRONMENT
@@ -118,6 +122,7 @@ namespace SOURDOH
                         throw new System.ComponentModel.Win32Exception(err, "Could not start " + Path.GetFileName(exe) + ": " + new System.ComponentModel.Win32Exception(err).Message);
                     }
                     started = true;
+                    if (TestCreated != null) TestCreated(_job, pi.hProcess);
                 }
                 finally
                 {
@@ -127,11 +132,12 @@ namespace SOURDOH
                     if (nul != IntPtr.Zero && nul != new IntPtr(-1)) N.CloseHandle(nul);
                     if (attr != IntPtr.Zero) { N.DeleteProcThreadAttributeList(attr); Marshal.FreeHGlobal(attr); }
                     if (handleArr != IntPtr.Zero) Marshal.FreeHGlobal(handleArr);
+                    if (jobArr != IntPtr.Zero) Marshal.FreeHGlobal(jobArr);
                     if (envBlock != IntPtr.Zero) Marshal.FreeHGlobal(envBlock);
                 }
             }
             _proc = pi.hProcess; Pid = pi.dwProcessId;
-            if (!N.AssignProcessToJobObject(_job, _proc)) Log.Write("Job object for " + Path.GetFileName(exe) + ": error " + Marshal.GetLastWin32Error(), "warn");
+            if (!inJob && !N.AssignProcessToJobObject(_job, _proc)) Log.Write("Job object for " + Path.GetFileName(exe) + ": error " + Marshal.GetLastWin32Error(), "warn");
             // reading starts before the process runs, so nothing is lost
             _tOut = Reader(outR, onOut);
             if (errR != IntPtr.Zero) _tErr = Reader(errR, onErr);
