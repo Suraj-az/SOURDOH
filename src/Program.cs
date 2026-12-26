@@ -16,8 +16,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Suraj.az")]
 [assembly: AssemblyCopyright("SOURDOH by Suraj.az")]
 [assembly: AssemblyDescription("SOURDOH - video downloader and media converter (yt-dlp + FFmpeg front-end)")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 // csc doesn't write this by itself, and without it .NET treats the program like one from 2010: TLS 1.0, no long paths, no per-monitor scaling
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -99,7 +100,7 @@ namespace SOURDOH
             m.ForceClose(); Settle();
         }
 
-        // the mark behind the selected tab, and what a movement leaves behind   (part of the ui section)
+        // the box and the bar of the selected tab, and what a movement leaves behind   (part of the ui section)
         static void TestNavMark()
         {
             Conf.S.H("UI")["LastPage"] = "download";
@@ -107,40 +108,52 @@ namespace SOURDOH
             MainUi m = OpenUi();
             NavMark top = m.TestMark, side = m.TestSetMark;
             Func<FrameworkElement, UIElement, Rect> at = (el, area) => new Rect(el.TranslatePoint(new Point(0, 0), area), new Size(el.ActualWidth, el.ActualHeight));
-            Func<string, bool> over = p => Near(top.TestBox, at(Tab(m, p), (UIElement)VisualTreeHelper.GetParent(top))) && Math.Abs(top.TestBar.X + 8 - (top.TestBox.X + top.TestBox.Width / 2)) < 0.6 && top.IsVisible;
+            Func<string, bool> over = p => { Rect r = at(Tab(m, p), (UIElement)VisualTreeHelper.GetParent(top)); return Near(top.TestBar, new Rect(r.X + r.Width / 2 - 8, r.Bottom - 3, 16, 3)) && top.IsVisible; };
+            // the boxes that aren't as they should be: full on the selected item, which has no hover box then, and none on the others
+            Func<IEnumerable<RadioButton>, RadioButton, string> wrong = (all, on) => string.Concat(all.Where(r => Math.Abs(Part(r, "Sel").Opacity - (r == on ? 1 : 0)) > 0.001 || Part(r, "Hover").IsVisible == (r == on))
+                .Select(r => AutomationProperties.GetName(r) + " " + U.F(Part(r, "Sel").Opacity, "0.00") + " "));
+            Func<string, string> tabs = p => wrong(Tour.Select(x => Tab(m, x)), Tab(m, p));
             Func<string, bool> still = p => !top.TestMoving && !side.TestMoving && !Anim.Busy(PageOf(m, p));
             Func<string, string> left = p => { Grid g = PageOf(m, p); return g.HasAnimatedProperties || g.CacheMode != null || g.Opacity != 1 || g.RenderTransform.Value != Matrix.Identity ? p + " " : ""; };
-            Check("the mark is under the page the window opens with", over("download"), top.TestBox + "");
+            PumpUntil(() => tabs("download").Length == 0, 3000);
+            Check("the bar and the box are on the page the window opens with", over("download") && tabs("download").Length == 0, top.TestBar + " " + tabs("download"));
 
-            string bad = "", rest = "";
+            string bad = "", rest = "", box = "", late = "";
             foreach (string p in Tour)
             {
+                double at0 = -1; EventHandler h = (o, e) => { if (at0 < 0) at0 = Part(Tab(m, p), "Sel").Opacity; };
+                CompositionTarget.Rendering += h;
                 Tab(m, p).IsChecked = true;
-                PumpUntil(() => still(p), 6000);
-                if (!over(p) || m.TestPage != p) bad += p + " " + top.TestBox + " ";
+                PumpUntil(() => at0 >= 0, 6000); CompositionTarget.Rendering -= h;
+                if (at0 < 0.49) late += p + " " + U.F(at0, "0.00") + " ";
+                PumpUntil(() => still(p) && tabs(p).Length == 0, 6000);
+                if (!over(p) || m.TestPage != p) bad += p + " " + top.TestBar + " ";
+                box += tabs(p);
                 foreach (string x in Tour) rest += left(x);
             }
-            Check("it ends exactly under every tab", bad.Length == 0, bad);
+            Check("the bar ends exactly under every tab", bad.Length == 0, bad);
+            Check("one box, on the selected tab, and never a hover box on top of it", box.Length == 0, box);
+            Check("the box is on a new tab with the first frame", late.Length == 0, late);
             Check("a movement leaves no clock, picture or offset behind", rest.Length == 0, rest);
 
             if (Anim.Level != "off")
             {
-                double x0 = top.TestBox.X;
+                double x0 = top.TestBar.X;
                 Tab(m, "settings").IsChecked = true;
-                PumpUntil(() => top.TestBox.X > x0 + 1 || still("settings"), 6000);
-                top.Go(Tab(m, "convert")); double now = top.TestBox.X;      // on its way, sent somewhere else
-                top.Go(Tab(m, "queue")); double after = top.TestBox.X;
+                PumpUntil(() => top.TestBar.X > x0 + 1 || still("settings"), 6000);
+                top.Go(Tab(m, "convert")); double now = top.TestBar.X;      // on its way, sent somewhere else
+                top.Go(Tab(m, "queue")); double after = top.TestBar.X;
                 Tab(m, "queue").IsChecked = true;
                 PumpUntil(() => still("queue"), 6000);
-                Check("a click on the way turns it around without a jump", Math.Abs(now - after) < 60 && over("queue"), U.F(now, "0.0") + " then " + U.F(after, "0.0") + ", ends at " + top.TestBox);
+                Check("a click on the way turns it around without a jump", Math.Abs(now - after) < 60 && over("queue"), U.F(now, "0.0") + " then " + U.F(after, "0.0") + ", ends at " + top.TestBar);
             }
 
             Tab(m, "history").IsChecked = true; PumpUntil(() => still("history"), 6000);
-            Border badge = (Border)m.W.FindName("queueBadge"); double was = top.TestBox.X;
+            Border badge = (Border)m.W.FindName("queueBadge"); double was = top.TestBar.X;
             badge.Visibility = Visibility.Visible; ((TextBlock)m.W.FindName("queueBadgeText")).Text = "888"; Settle(200); PumpUntil(() => still("history"), 6000);
-            bool moved = top.TestBox.X > was + 5 && over("history");
+            bool moved = top.TestBar.X > was + 5 && over("history");
             badge.Visibility = Visibility.Collapsed; Settle(200); PumpUntil(() => still("history"), 6000);
-            Check("it follows when a number appears in front of it", moved && over("history"), was + " " + top.TestBox);
+            Check("it follows when a number appears in front of it", moved && over("history"), was + " " + top.TestBar);
             Conf.S.H("UI")["Scale"] = 1.4; m.ApplyScale(); m.W.Width = 1100; Settle(200);
             bool scaled = over("history");
             Conf.S.H("UI")["Scale"] = 1.0; m.ApplyScale(); m.W.Width = 1280; Settle(200);
@@ -155,13 +168,17 @@ namespace SOURDOH
                 UIElement view = (UIElement)sv.Template.FindName("PART_ScrollContentPresenter", sv);
                 PumpUntil(() => !Anim.Busy(view) && !side.TestMoving, 6000);
                 RadioButton rb = nav.Children.Cast<RadioButton>().First(r => (string)r.Tag == id);
-                if (!Near(side.TestBox, at(rb, (UIElement)VisualTreeHelper.GetParent(side))) || !side.IsVisible || view.CacheMode != null || view.Opacity != 1) bad += id + " " + side.TestBox + " ";
+                Rect to = at(rb, (UIElement)VisualTreeHelper.GetParent(side));
+                PumpUntil(() => wrong(nav.Children.Cast<RadioButton>(), rb).Length == 0, 3000);
+                if (!Near(side.TestBar, new Rect(0, to.Y + (to.Height - 16) / 2, 3, 16)) || !side.IsVisible || view.CacheMode != null || view.Opacity != 1) bad += id + " " + side.TestBar + " ";
+                bad += wrong(nav.Children.Cast<RadioButton>(), rb);
             }
             Check("the settings pages do the same", bad.Length == 0, bad);
             TextBox find = (TextBox)m.W.FindName("txtSetSearch");
-            find.Text = "proxy"; Settle(100); bool hidden = side.Visibility == Visibility.Hidden;
+            find.Text = "proxy"; Settle(100); PumpUntil(() => wrong(nav.Children.Cast<RadioButton>(), null).Length == 0, 3000);
+            bool hidden = side.Visibility == Visibility.Hidden && wrong(nav.Children.Cast<RadioButton>(), null).Length == 0;
             find.Text = ""; Settle(100);
-            Check("search results belong to no page, so the mark is gone meanwhile", hidden && side.IsVisible);
+            Check("search results belong to no page, so the bar and the box are gone meanwhile", hidden && side.IsVisible);
 
             Conf.S.H("UI")["Animations"] = "off";
             Tab(m, "convert").IsChecked = true;
@@ -179,6 +196,7 @@ namespace SOURDOH
             m.ForceClose(); Settle();
         }
 
+        static FrameworkElement Part(RadioButton r, string name) { return (FrameworkElement)r.Template.FindName(name, r); }
         static bool Near(Rect a, Rect b) { return Math.Abs(a.X - b.X) < 0.6 && Math.Abs(a.Y - b.Y) < 0.6 && Math.Abs(a.Width - b.Width) < 0.6 && Math.Abs(a.Height - b.Height) < 0.6; }
     }
 }

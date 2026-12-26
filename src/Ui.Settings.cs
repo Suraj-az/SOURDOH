@@ -61,7 +61,7 @@ namespace SOURDOH
             new[] { "performance", "Memory", "memory ram" },
             new[] { "advanced", "Export, import or reset settings", "export import reset backup defaults settings file" },
             new[] { "about", "Version and installation", "version about install uninstall update installed copy" },
-            new[] { "about", "Updates", "update updates new version automatic automatically check install download release daily weekly monthly schedule" },
+            new[] { "about", "Updates", "update updates new version automatic automatically check install download release daily weekly monthly schedule off" },
             new[] { "about", "Buy me a coffee", "support donate coffee thank free" },
             new[] { "about", "Source code and problem reports", "source code open source github report problem bug issue idea" },
             new[] { "about", "Data folder and logs", "data folder logs log settings queue history" },
@@ -1302,27 +1302,24 @@ namespace SOURDOH
             UpdateAboutPage();
         }
 
-        // the switch, with how often to its left while it's on
+        // one list for two settings: whether (Updates.Auto) and how often (Updates.Every)
         SRow ScheduleRow()
         {
-            SDef auto = new SDef { Page = "about", Section = "Updates", Path = "Updates.Auto", Kind = "bool", After = Updates.ScheduleChanged },
-                 every = new SDef { Page = "about", Section = "Updates", Path = "Updates.Every", Kind = "choice", After = Updates.ScheduleChanged };
-            _upEvery = Calm(new ComboBox { Width = 112 });
-            Cb.Fill(_upEvery, "day", "Daily", "week", "Weekly", "month", "Monthly");
-            Cb.Sel(_upEvery, U.Str(Get(every.Path)));
-            AutomationProperties.SetName(_upEvery, "How often to check for updates");
-            _upEvery.SelectionChanged += (s, e) => Put(every, Cb.Val(_upEvery));
-            _upAuto = new CheckBox { Style = (Style)Br("RowSwitch"), IsChecked = U.ToBool(Get(auto.Path)) };
-            AutomationProperties.SetName(_upAuto, "Check for updates automatically");
-            _upAuto.Click += (s, e) => { Put(auto, _upAuto.IsChecked == true); Show(_upEvery, _upAuto.IsChecked == true); };
-            StackPanel both = Side(_upEvery, _upAuto);
-            _upAuto.Margin = T(16, 0, 0, 0);
-            SRow r = MakeRow("\uE895", "Check for updates automatically", "SOURDOH only asks GitHub for the newest version number.", both);
-            Show(_upEvery, _upAuto.IsChecked == true);
-            return r;
+            SDef auto = new SDef { Path = "Updates.Auto", Kind = "bool", After = Updates.ScheduleChanged }, every = new SDef { Path = "Updates.Every", Kind = "choice" };
+            _upEvery = Calm(new ComboBox { Width = 148 });       // as wide as the buttons above it
+            Cb.Fill(_upEvery, "off", "Off", "day", "Daily", "week", "Weekly", "month", "Monthly");
+            Cb.Sel(_upEvery, U.ToBool(Get(auto.Path)) ? U.Str(Get(every.Path)) : "off");
+            AutomationProperties.SetName(_upEvery, "Check for updates automatically");
+            _upEvery.SelectionChanged += (s, e) =>
+            {
+                string v = Cb.Val(_upEvery); bool on = v != "off", was = U.ToBool(Get(auto.Path));
+                if (on) Put(every, v);
+                if (on != was) Put(auto, on); else Updates.ScheduleChanged();      // the row below comes and goes with it
+            };
+            return MakeRow("\uE895", "Check for updates automatically", "SOURDOH only asks GitHub for the newest version number.", _upEvery);
         }
 
-        SRow _upRow, _upNewsRow; Button _upGo, _upNews, _guideBtn; ProgressBar _upBar; ComboBox _upEvery; CheckBox _upAuto;
+        SRow _upRow, _upNewsRow; Button _upGo, _upNews, _guideBtn; ProgressBar _upBar; ComboBox _upEvery;
         RadioButton _aboutNav; System.Windows.Shapes.Ellipse _aboutDot;
 
         internal void OpenSettingsPage(string page) { ShowSettingsPage(page); }

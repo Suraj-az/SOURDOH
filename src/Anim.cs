@@ -9,7 +9,7 @@ using System.Windows.Media.Animation;
 
 namespace SOURDOH
 {
-    // Motion: new content fades in and rises 8 px, the mark behind the selected tab slides over. "subtle" only fades, "off" is instant, and
+    // Motion: new content fades in and rises 8 px, the bar of the selected tab slides over. "subtle" only fades, "off" is instant, and
     // Windows' own "Animation effects" switch turns everything off.
     // WPF moves things on the same thread that builds and lays out a page, and its clocks run on while that work takes place. Started together,
     // the first (and fastest) part of a movement is never seen. So the new content is laid out and drawn first, and everything starts together
@@ -140,33 +140,32 @@ namespace SOURDOH
         }
     }
 
-    // The highlight behind the selected navigation item and its small accent bar. Two rectangles in one drawing: moving them needs no layout,
-    // and they can stand between two pixels, so slow movements don't step.
+    // The small accent bar of the selected navigation item, which slides from one to the next. The box behind the item doesn't: on its way it
+    // would cross other names and their hover boxes. A rectangle in a drawing moves without any layout and can stand between two pixels, so
+    // slow movements don't step.
     public sealed class NavMark : FrameworkElement
     {
-        static readonly DependencyProperty BoxFillProperty = DependencyProperty.Register("BoxFill", typeof(Brush), typeof(NavMark), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
         static readonly DependencyProperty BarFillProperty = DependencyProperty.Register("BarFill", typeof(Brush), typeof(NavMark), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
-        readonly RectangleGeometry _box = new RectangleGeometry { RadiusX = 4, RadiusY = 4 }, _bar = new RectangleGeometry { RadiusX = 1.5, RadiusY = 1.5 };
+        readonly RectangleGeometry _bar = new RectangleGeometry { RadiusX = 1.5, RadiusY = 1.5 };
         readonly bool _vertical;
         FrameworkElement _on; Rect _to = Rect.Empty;
 
-        // area: holds the items and nothing else; the mark goes behind them
+        // area: holds the items and nothing else; the bar goes behind them
         public NavMark(Panel area, bool vertical)
         {
             _vertical = vertical;
             IsHitTestVisible = false; SnapsToDevicePixels = false; UseLayoutRounding = false; Visibility = Visibility.Hidden;
-            SetResourceReference(BoxFillProperty, "HoverOverlay"); SetResourceReference(BarFillProperty, "Accent");
+            SetResourceReference(BarFillProperty, "Accent");
             area.Children.Insert(0, this);
         }
 
         protected override void OnRender(DrawingContext dc)
         {
-            dc.DrawGeometry((Brush)GetValue(BoxFillProperty), null, _box);
             dc.DrawGeometry((Brush)GetValue(BarFillProperty), null, _bar);
         }
 
         // an item that changes its size (a number appears beside its name) moves the ones after it too
-        public void Follow(FrameworkElement item) { item.SizeChanged += (s, e) => { if (_on != null) Go(_on, _box.HasAnimatedProperties); }; }
+        public void Follow(FrameworkElement item) { item.SizeChanged += (s, e) => { if (_on != null) Go(_on, _bar.HasAnimatedProperties); }; }
 
         public void Go(FrameworkElement item, bool animate = true)
         {
@@ -179,13 +178,11 @@ namespace SOURDOH
             if (to == _to && Visibility == Visibility.Visible) return;
             if (_to.IsEmpty) animate = false;
             _to = to; Visibility = Visibility.Visible;
-            Anim.Slide(_box, to, animate);
             Anim.Slide(_bar, _vertical ? new Rect(0, to.Y + (to.Height - 16) / 2, 3, 16) : new Rect(to.X + (to.Width - 16) / 2, to.Bottom - 3, 16, 3), animate);
         }
 
-        internal Rect TestBox { get { return _box.Rect; } }
         internal Rect TestBar { get { return _bar.Rect; } }
-        internal bool TestMoving { get { return _box.HasAnimatedProperties || _bar.HasAnimatedProperties; } }
+        internal bool TestMoving { get { return _bar.HasAnimatedProperties; } }
     }
 
     // Renders a yt-dlp output template the way yt-dlp would name the file (for the live preview)

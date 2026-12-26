@@ -54,12 +54,11 @@ namespace SOURDOH
             return string.Join("|", ((int)_upRow.Icon.Text[0]).ToString("X4"), _upRow.Title.Text, _upGo.Visibility == Visibility.Visible ? AutomationProperties.GetName(_upGo) : "-", _upBar.Visibility == Visibility.Visible ? "bar" : "",
                 _aboutDot.Visibility == Visibility.Visible ? "dot" : "", _upNewsRow.Title.Text);
         }
-        internal string TestSchedule(bool? on, string every)
+        internal string TestSchedule(string pick)
         {
-            if (on.HasValue && _upAuto.IsChecked != on) { _upAuto.IsChecked = on; _upAuto.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
-            if (every != null) Cb.Sel(_upEvery, every);
+            if (pick != null) Cb.Sel(_upEvery, pick);
             Hash u = Conf.S.H("Updates");
-            return u.B("Auto") + "|" + u.S("Every") + "|" + (_upEvery.Visibility == Visibility.Visible) + "|" + TestRowShown("Updates.Install");
+            return u.B("Auto") + "|" + u.S("Every") + "|" + Cb.Val(_upEvery) + "|" + TestRowShown("Updates.Install");
         }
 
         internal string[] TestSetPages { get { return SetPages.Select(p => p[0]).ToArray(); } }
@@ -191,11 +190,12 @@ namespace SOURDOH
                         { "failed", "E783|Couldn't check for updates|Try again|||What's new in " + now }, { "notupdated", "E783|Couldn't update SOURDOH|Try again||dot|What's new in 9.8.7" } };
                     foreach (var w in want) { string got = m.TestAbout(w.Key); Check("About says how it is: " + w.Key, got == w.Value, got); }
                     m.TestAbout("uptodate");
-                    string s1 = m.TestSchedule(null, null), s2 = m.TestSchedule(null, "week"), s3 = m.TestSchedule(false, null), s4 = m.TestSchedule(true, "month");
-                    Check("the update schedule: every day at first", s1 == "True|day|True|True", s1);
-                    Check("weekly and monthly can be chosen", s2 == "True|week|True|True" && s4 == "True|month|True|True", s2 + "  " + s4);
-                    Check("switched off, how often and installing are hidden", s3 == "False|week|False|False", s3);
-                    m.TestSchedule(null, "day");
+                    string s1 = m.TestSchedule(null), s2 = m.TestSchedule("week"), s3 = m.TestSchedule("off");
+                    m.TestAbout("uptodate"); string s5 = m.TestSchedule(null), s4 = m.TestSchedule("month");
+                    Check("the update schedule: every day at first", s1 == "True|day|day|True", s1);
+                    Check("weekly and monthly can be chosen", s2 == "True|week|week|True" && s4 == "True|month|month|True", s2 + "  " + s4);
+                    Check("Off in the same list stops the checks, hides installing and is still chosen when the page opens again", s3 == "False|week|off|False" && s5 == s3, s3 + "  " + s5);
+                    m.TestSchedule("day");
                 }
                 finally { AppPaths.Installed = wasIn; Updates.Key = k0; Updates.ResetForTest(); Conf.S.H("Updates")["Last"] = ""; m.UpdateAboutPage(); }
                 Check("search finds the update schedule", m.TestSearch("weekly") > 0 && m.TestSearch("report a problem") > 0);

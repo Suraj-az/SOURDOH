@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- The highlight of the selected tab stays in its place and no longer crosses the other names. Only the small line below it slides.
+- Check for updates automatically is one list now: Off, Daily, Weekly or Monthly.
+
 ## 1.0.0
 
 - Download video, audio, thumbnails and subtitles from about 1,750 sites, with presets, playlists and channels.

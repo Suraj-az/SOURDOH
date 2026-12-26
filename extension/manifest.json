@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SOURDOH - video downloader",
   "short_name": "SOURDOH",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Download videos and audio from YouTube, Instagram, Facebook, X, TikTok, Twitch, SoundCloud and more with the SOURDOH desktop app.",
   "author": "Suraj.az",
   "minimum_chrome_version": "116",
