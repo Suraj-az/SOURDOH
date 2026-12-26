@@ -39,9 +39,9 @@ namespace SOURDOH
         {
             if (args.Length > 0 && args[0] == "--make-icon") return Tests.MakeIcons(args);   // build step: touches nothing in AppData
             args = args.Select(FullPath).ToArray();
-            int setup = Setup.Startup(args);   // installed / standalone / first-run choice
+            int setup = Setup.Startup(args);   // installing, updating and uninstalling end here
             if (setup >= 0) return setup;
-            args = args.Where(a => a != "--portable" && a != "--setup").ToArray();
+            args = args.Where(a => a != "--setup").ToArray();
             AppPaths.Init();
             if (args.Length > 0 && args[0] == "--selftest") return Tests.SelfTest(args);
             if (args.Length > 0 && args[0] == "--screenshot") return Tests.Screenshots(args);
@@ -632,7 +632,7 @@ namespace SOURDOH
         }
 
         // ---------------------------------------------------------------- Windows integration (start-up entry, sourdoh:// links)
-        // Entries that start another SOURDOH (the installed one, while a standalone copy runs) are never removed from here.
+        // Entries that start another SOURDOH (the installed one, while a test copy runs) are never removed from here.
         public static void ApplyIntegration()
         {
             Hash g = Conf.S.H("General");
@@ -736,7 +736,7 @@ namespace SOURDOH
             Step("bridge", Bridge.Stop);
             Step("tray icon", () => { if (_tray != null) _tray.Dispose(); });
             Step("shortcuts", () => { foreach (int id in _globalIds.Keys) Native.UnregisterHotKey(_helper.Handle, id); Native.ListenClipboard(_helper.Handle, false); });
-            Step("notifications", () => { if (AppPaths.Portable || Environment.GetEnvironmentVariable("SOURDOH_DATA") != null) Toasts.Unregister(); });   // a standalone copy leaves nothing behind
+            Step("notifications", () => { if (Environment.GetEnvironmentVariable("SOURDOH_DATA") != null) Toasts.Unregister(); });   // a test copy leaves nothing behind
             Step("closing the window", () => { if (Main != null) Main.ForceClose(); });
             App.Shutdown();
         }

@@ -327,7 +327,7 @@ def test_states():
     st('blocked', url='chrome://extensions/', title='Extensions', want='Nothing to download here')
     st('loading', url='about:blank', status='loading', want='still loading')
     st('untrusted', lambda: setattr(F, 'trusted', False), want='Connect to SOURDOH')
-    st('setup', lambda: setattr(F, 'ready', False), want="yt-dlp isn't installed yet")
+    st('setup', lambda: setattr(F, 'ready', False), want="yt-dlp is missing")
     st('offline', want='Download starts it for you', port=OTHER + 1)
     st('offline-manual', want='Start it to download', port=OTHER + 1, launchIfClosed=False)
     st('foreign', want=f'Another program uses port {OTHER}', port=OTHER)

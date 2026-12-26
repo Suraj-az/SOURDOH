@@ -619,7 +619,7 @@ namespace SOURDOH
 
         void UpdateSetup()
         {
-            Set(txtSetupText, "SOURDOH reads websites with yt-dlp, a small free program. It comes straight from its official page on GitHub." + (Tools.HasFfmpeg || !Tools.HasWinget() ? "" : " FFmpeg, which joins picture and sound, is installed with it."));
+            Set(txtSetupText, "SOURDOH reads websites with yt-dlp, and its copy is missing. An antivirus program may have removed it. This gets it again from its official page on GitHub." + (Tools.HasFfmpeg || !Tools.HasWinget() ? "" : " FFmpeg, which joins picture and sound, is installed with it."));
             Show(pnlSetupBusy, SetupRun.Busy); Show(pnlSetupButtons, !SetupRun.Busy);
             barSetup.IsIndeterminate = SetupRun.Busy && SetupRun.Percent < 0;
             barSetup.Value = Math.Max(0, SetupRun.Percent);

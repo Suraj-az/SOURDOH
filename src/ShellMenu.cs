@@ -36,7 +36,7 @@ namespace SOURDOH
                 if (on) { if (!IsOn(exe)) { Write(exe); Changed(); } }
                 else
                 {
-                    // another copy's entries (a standalone SOURDOH next to the installed one) are left alone
+                    // another copy's entries (a test build next to the installed one) are left alone
                     string o = Owner;
                     if (o != null && (o.Equals(exe, StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(o))) { Remove(); Changed(); }
                 }

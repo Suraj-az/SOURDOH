@@ -112,8 +112,8 @@ namespace SOURDOH
         static Hash C { get { return Conf.S.H("Updates"); } }
         static string Mine { get { return Current ?? AppPaths.Version; } }
         public static bool Supported { get { return Key.Length == 128; } }
-        // a copy that is neither installed nor standalone has no fixed place to update
-        public static bool CanInstall { get { return AppPaths.Installed || AppPaths.Portable; } }
+        // only the installed copy has a place to update
+        public static bool CanInstall { get { return AppPaths.Installed; } }
 
         // ---------------------------------------------------------------- GitHub
         // A server doesn't always answer, so every request has several tries: the normal way, again without looking for a proxy, then through
@@ -426,7 +426,7 @@ namespace SOURDOH
                 if (r == null) { UiThread.Post(() => End(automatic ? "" : err)); return; }
                 UiThread.Run(() => { go = Note(r); Raise(); });
                 if (!go) { UiThread.Post(() => End("")); return; }      // it was taken back meanwhile
-                if (!CanWrite(AppPaths.ExeDir)) { UiThread.Post(() => End("SOURDOH can't change files in its own folder, " + AppPaths.ExeDir + ". Move it to a folder of yours, or get the new version from GitHub.")); return; }
+                if (!CanWrite(AppPaths.ExeDir)) { UiThread.Post(() => End("SOURDOH can't change files in its own folder, " + AppPaths.ExeDir + ". Get the new version from GitHub instead.")); return; }
                 int told = 0;
                 using (Package p = Package.Get(r, done =>
                 {
@@ -497,13 +497,8 @@ namespace SOURDOH
             int pid; string target;
             if (args.Length < 3 || !int.TryParse(args[2], NumberStyles.None, U.Inv, out pid)) return 2;
             try { target = System.IO.Path.GetFullPath(args[1]); } catch { return 2; }
-            string me = Setup.ThisExe, dir = System.IO.Path.GetDirectoryName(target);
-            bool installed = string.Equals(target, System.IO.Path.GetFullPath(Setup.InstallExe), StringComparison.OrdinalIgnoreCase);
-            if (!installed)
-            {
-                if (!Setup.IsPortableCopy(target)) return 3;
-                AppPaths.Logs = System.IO.Path.Combine(dir, "data", "logs");
-            }
+            string me = Setup.ThisExe;
+            if (!string.Equals(target, System.IO.Path.GetFullPath(Setup.InstallExe), StringComparison.OrdinalIgnoreCase)) return 3;
             if (!Fits(me, target)) { Log.Write("Update: " + me + " doesn't fit " + target, "error"); return 4; }
             Process old = null;
             try { old = Process.GetProcessById(pid); if (!string.Equals(old.MainModule.FileName, target, StringComparison.OrdinalIgnoreCase)) old = null; } catch { old = null; }
@@ -517,8 +512,7 @@ namespace SOURDOH
             try
             {
                 // null: shortcuts, start-up entry and right-click menu stay as they are
-                if (installed) err = Setup.Install(me, new InstallOptions { Desktop = null, Startup = null, Explorer = null });
-                else { Setup.ReplaceExe(me, target); Log.Write("Updated " + target + " to " + AppPaths.Version); }
+                err = Setup.Install(me, new InstallOptions { Desktop = null, Startup = null, Explorer = null });
             }
             catch (Exception ex) { err = ex.Message; }
             if (err != null) Log.Write("Update: " + err, "error");

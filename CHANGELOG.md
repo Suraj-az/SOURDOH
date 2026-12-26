@@ -7,4 +7,4 @@
 - A converter that tells you time, size and whether it's worth it before you start.
 - A browser extension that wears SOURDOH's theme and accent color.
 - Updates from GitHub in Settings › About: with one click, or by itself.
-- Installs for you alone without admin rights, or runs standalone from its folder.
+- Installs for you alone, without admin rights. yt-dlp, FFmpeg and Deno come with it, so there is nothing else to set up.

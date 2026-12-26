@@ -90,7 +90,7 @@ namespace SOURDOH
         public static ProbeInfo Run(string path, out string error)
         {
             error = null;
-            if (Tools.Ffprobe == null) { error = "FFprobe was not found (it comes with FFmpeg). Install FFmpeg from Settings › Updates & tools."; return null; }
+            if (Tools.Ffprobe == null) { error = "FFprobe is missing. Open SOURDOHSetup again, or install FFmpeg in Settings › Updates & tools."; return null; }
             string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
             Hash j = FrameExt.Contains(ext) ? Ask(path, 30000, out error, "-show_format", "-show_streams", "-show_frames", "-read_intervals", "%+#1") : Ask(path, 30000, out error, "-show_format", "-show_streams");
             if (j == null) return null;

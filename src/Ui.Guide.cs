@@ -90,7 +90,8 @@ namespace SOURDOH
                 G("Long titles", "%(title).150B stops at 150 bytes, which keeps paths short enough for Windows."),
                 G("One download", "Type a name in the File name box on the Download page. The line under it shows the name the file will get.")),
             new GuideSection("Installing and moving", "SOURDOH.exe",
-                G("One file", "SOURDOH.exe is the program, its installer and the extension. Installed, it is in the Start menu and in Windows' list of apps. Standalone, it keeps everything in a data folder beside it."),
+                G("What is installed", "SOURDOH, its browser extension, yt-dlp, FFmpeg and Deno, in one folder of your user account. It is in the Start menu and in Windows' list of apps."),
+                G("Something is missing", "An antivirus program sometimes removes yt-dlp. Open SOURDOHSetup again: it puts back what is missing and keeps your settings."),
                 G("Updating", "SOURDOH looks for a new version once a day. {page:about} updates it, or lets it update by itself. Settings, queue and history stay, and downloads go on afterwards."),
                 G("After an update", "Press the reload arrow of the extension on the browser's extensions page."),
                 G("Another PC", "{page:advanced} exports and imports your settings, presets and shortcuts as one file.")),
@@ -213,7 +214,7 @@ namespace SOURDOH
                 "A converter that tells you time, size and whether it's worth it before you start.",
                 "A browser extension that wears SOURDOH's theme and accent color.",
                 "Updates from GitHub in Settings › About: with one click, or by itself.",
-                "Installs for you alone without admin rights, or runs standalone from its folder." } };
+                "Installs for you alone, without admin rights. yt-dlp, FFmpeg and Deno come with it, so there is nothing else to set up." } };
 
         void BuildChangelogPage()
         {

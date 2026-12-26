@@ -41,7 +41,7 @@ namespace SOURDOH
             new[] { "appearance", "Appearance", "\uE790", "Changes apply right away.", "" },
             new[] { "shortcuts", "Shortcuts", "\uE765", "Click a shortcut and press the new keys. Esc cancels, Backspace leaves it empty.", "" },
             new[] { "browser", "Browser extension", "\uEA86", "Send videos to SOURDOH from Chrome, Edge, Brave, Vivaldi or Opera.", "" },
-            new[] { "tools", "Updates & tools", "\uE90F", "The programs SOURDOH works with. Most download errors go away with a new yt-dlp.", "" },
+            new[] { "tools", "Updates & tools", "\uE90F", "These programs come with SOURDOH. Most download errors go away with a new yt-dlp.", "" },
             new[] { "advanced", "Advanced", "\uE9E9", "Good defaults for almost everyone.", "" },
             new[] { "guide", "Guide", "\uE82D", "", "" },
             new[] { "changelog", "Changelog", "\uE81C", "", "" },
@@ -185,11 +185,11 @@ namespace SOURDOH
             S("browser", "Connection", "Bridge.AskNew", "bool", "\uE72E", "Ask before a new extension may connect", null, needs: "Bridge.Enabled");
             S("browser", "Connection", "Bridge.Port", "int", "\uE968", "Port", "Change it only when another program uses 41717, and set the same port in the extension's options.", Bridge.Start, null, 1024, 65535, needs: "Bridge.Enabled");
             S("browser", "Connection", "Bridge.Protocol", "bool", "\uE8A7", "Open sourdoh:// links", "Lets the extension start SOURDOH when it isn't running.", integ);
-            S("tools", "yt-dlp updates", "General.AutoUpdateYtdlp", "bool", "\uE787", "Update yt-dlp automatically", "Looks for a new version once a day, when SOURDOH starts.");
+            S("tools", "yt-dlp updates", "General.AutoUpdateYtdlp", "bool", "\uE787", "Update yt-dlp automatically", "Looks for a new version once a day, when SOURDOH starts. Sites change often.");
             S("tools", "yt-dlp updates", "Tools.Channel", "choice", "\uE8AB", "Update channel", "Nightly gets fixes days earlier, Stable is tested longer.", null, new[] { "stable", "Stable", "nightly", "Nightly", "master", "Master (newest code)" });
-            S("tools", "Use other copies", "Tools.YtDlp", "file", "\uE8A5", "yt-dlp.exe", "Found automatically.", RelocateTools);
-            S("tools", "Use other copies", "Tools.Ffmpeg", "file", "\uE8A5", "ffmpeg.exe", "Found automatically. ffprobe.exe belongs in the same folder.", RelocateTools);
-            S("tools", "Use other copies", "Tools.JsRuntime", "choice", "\uE943", "JavaScript runtime", "YouTube downloads need one.", UpdateToolRows, new[] { "auto", "Automatic", "deno", "Deno", "node", "Node.js", "bun", "Bun", "none", "None" });
+            S("tools", "Use other copies", "Tools.YtDlp", "file", "\uE8A5", "yt-dlp.exe", "Empty: the one that came with SOURDOH.", RelocateTools);
+            S("tools", "Use other copies", "Tools.Ffmpeg", "file", "\uE8A5", "ffmpeg.exe", "Empty: the one that came with SOURDOH. ffprobe.exe belongs in the same folder.", RelocateTools);
+            S("tools", "Use other copies", "Tools.JsRuntime", "choice", "\uE943", "JavaScript runtime", "YouTube downloads need one. Automatic uses the Deno that came with SOURDOH.", UpdateToolRows, new[] { "auto", "Automatic", "deno", "Deno", "node", "Node.js", "bun", "Bun", "none", "None" });
 
             // ---- Advanced
             S("advanced", "Files", "Download.NoMtime", "bool", "\uE787", "Date files by download time", "Off: files carry the date the video was uploaded.");
@@ -942,7 +942,7 @@ namespace SOURDOH
             _gpuText = gpu.Sub;
             AddRow(card, gpu);
             if (Tools.HasFfmpeg) Encoders.DetectAsync();
-            AddRow(card, MakeRow("\uE721", "Look for them again", "After you installed or moved one of these yourself.", RowBtn("Check again", () => { _winget = null; _toolError.Clear(); RelocateTools(); Toast("Looking for the programs again"); })));
+            AddRow(card, MakeRow("\uE721", "Look for them again", "After you moved or replaced one of these yourself.", RowBtn("Check again", () => { _winget = null; _toolError.Clear(); RelocateTools(); Toast("Looking for the programs again"); })));
             BuildSchemaSection("tools", "yt-dlp updates");
             BuildSchemaSection("tools", "Use other copies");
             UpdateToolRows();
@@ -966,16 +966,18 @@ namespace SOURDOH
             UpdateGpuRow();
             if (Tools.HasFfmpeg) Encoders.DetectAsync();
             string js = Tools.JsRuntimeName(), jsPath = js == "Deno" ? Tools.Deno : js == "Node.js" ? Tools.Node : js == "Bun" ? Tools.Bun : null;
-            SetToolRow("ytdlp", Tools.YtDlp, Tools.YtDlpVersion, "Not installed. SOURDOH can't download without it.", true,
+            SetToolRow("ytdlp", Tools.YtDlp, Tools.YtDlpVersion, "Missing. SOURDOH can't download without it.", true,
                 () => { if (Tools.HasYtDlp) RunTool("ytdlp", "Looking for a new version…", UpdateYtDlp); else RunTool("ytdlp", "Downloading from GitHub…", InstallYtDlp); });
-            SetToolRow("ffmpeg", Tools.Ffmpeg, Regex.Replace(Tools.FfmpegVersion, @"^(\d+(?:\.\d+)*)-.*$", "$1"), "Not installed. It joins picture and sound, makes MP3s and runs the converter.", FromWinget(Tools.Ffmpeg), () => Winget("ffmpeg", "Gyan.FFmpeg"));
-            SetToolRow("ffprobe", Tools.Ffprobe, "", "Not installed. The converter needs it; it comes with FFmpeg.", false, () => Winget("ffprobe", "Gyan.FFmpeg"));
-            SetToolRow("js", jsPath, "", js.Contains("not found") ? js.Replace(" (not found)", "") + " isn't installed. YouTube downloads need a runtime." : js == "none" ? "Switched off below. YouTube downloads may fail." : "Not installed. YouTube downloads need Deno, Node.js or Bun.",
+            SetToolRow("ffmpeg", Tools.Ffmpeg, Regex.Replace(Tools.FfmpegVersion, @"^(\d+(?:\.\d+)*)-.*$", "$1"), "Missing. It joins picture and sound, makes MP3s and runs the converter.", FromWinget(Tools.Ffmpeg), () => Winget("ffmpeg", "Gyan.FFmpeg"));
+            SetToolRow("ffprobe", Tools.Ffprobe, "", "Missing. The converter needs it; it comes with FFmpeg.", false, () => Winget("ffprobe", "Gyan.FFmpeg"));
+            SetToolRow("js", jsPath, "", js.Contains("not found") ? js.Replace(" (not found)", "") + " isn't here. YouTube downloads need a runtime." : js == "none" ? "Switched off below. YouTube downloads may fail." : "Missing. YouTube downloads need Deno, Node.js or Bun.",
                 js == "Deno" && FromWinget(Tools.Deno), () => Winget("js", "DenoLand.Deno"));
             if (Tools.HasFfmpeg && Tools.Ffprobe != null && string.Equals(Path.GetDirectoryName(Tools.Ffprobe), Tools.FfmpegDir, StringComparison.OrdinalIgnoreCase) && _toolBusy != "ffprobe") _toolRows["ffprobe"].R.Hint("In the same folder as FFmpeg.");
-            if (jsPath != null && _toolBusy != "js") _toolRows["js"].R.Hint(js + "  ·  " + jsPath);
+            if (jsPath != null && _toolBusy != "js") _toolRows["js"].R.Hint(js + "  ·  " + Place(jsPath));
             if (js == "none") _toolRows["js"].B.Visibility = Visibility.Collapsed;
         }
+
+        static string Place(string path) { return Tools.Bundled(path) ? "Comes with SOURDOH" : path; }
 
         void SetToolRow(string id, string path, string version, string missing, bool canUpdate, Action run)
         {
@@ -984,7 +986,7 @@ namespace SOURDOH
             t.Run = run;
             t.R.Icon.Text = ok ? "\uE73E" : "\uE7BA";
             Res(t.R.Icon, TextBlock.ForegroundProperty, ok ? "Ok" : "Warn");
-            t.R.Hint(busy ? _toolText : ok ? (version.Length > 0 ? version + "  ·  " : "") + path : missing);
+            t.R.Hint(busy ? _toolText : ok ? (version.Length > 0 ? version + "  ·  " : "") + Place(path) : missing);
             string err; _toolError.TryGetValue(id, out err);
             t.R.Error(busy ? null : err ?? (id == "ytdlp" && ok ? Tools.YtDlpProblem : null));
             t.Bar.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
@@ -1167,7 +1169,7 @@ namespace SOURDOH
         }
 
         // ---------------------------------------------------------------- About
-        static string InstallState { get { return AppPaths.Installed ? "Installed" : AppPaths.Portable ? "Standalone" : "Not installed"; } }
+        static string InstallState { get { return AppPaths.Installed ? "Installed" : "Not installed"; } }
 
         void BuildAboutPage()
         {
@@ -1208,7 +1210,6 @@ namespace SOURDOH
             c = Sec("This copy");
             AddRow(c, MakeRow("\uE8C8", "Version " + AppPaths.Version, "Copies the versions of SOURDOH, yt-dlp, FFmpeg and Windows, for a problem report.", RowBtn("Copy", () => { AppCore.SetClipboard(VersionText()); Toast("Versions copied"); }, "Copy versions")));
             string where = AppPaths.Installed ? "In the Start menu and in Windows' list of apps."
-                : AppPaths.Portable ? "Runs from its own folder and keeps everything in the data folder beside it."
                 : Setup.IsInstalled ? "You opened a copy. Another SOURDOH is installed on this PC." : "Runs from " + AppPaths.ExeDir + ".";
             Button act = AppPaths.Installed ? RowBtn("Uninstall…", () => RunSelf("--uninstall")) : RowBtn(Setup.IsInstalled ? "Update installed…" : "Install…", () => RunSelf("--setup"), null, true);
             AddRow(c, MakeRow("\uE7B8", InstallState, where, act));

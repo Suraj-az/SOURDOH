@@ -5,3 +5,6 @@ out/
 dist/
 cleanup/
 *.sourdohkey
+third_party/bin/
+third_party/_dl/
+third_party/_cache/

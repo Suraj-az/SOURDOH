@@ -384,7 +384,7 @@ static class P {
             Check("and goes on once it's there", a.IsDone && Downloads.HoldReason == null);
 
             Tools.Ffmpeg = null; a = Fake("ok/H2");
-            Check("the same for FFmpeg", a.Status == "queued" && Downloads.HoldReason.StartsWith("FFmpeg isn't installed"));
+            Check("the same for FFmpeg", a.Status == "queued" && Downloads.HoldReason.StartsWith("FFmpeg is missing"));
             Tools.Ffmpeg = ff ?? @"C:\ff\ffmpeg.exe"; Downloads.Pump(); PumpUntil(() => a.Finishedish, 10000);
 
             d["QuietOn"] = true; d["QuietFrom"] = "01:00"; d["QuietTo"] = "07:00"; d["QuietLimit"] = "";

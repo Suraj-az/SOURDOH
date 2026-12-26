@@ -562,7 +562,7 @@ namespace SOURDOH
                 Dictionary<string, string> drives = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (DlJob j in waiting)
                 {
-                    string why = all ?? (j.IgnoreQuiet ? null : quiet) ?? (!Tools.HasFfmpeg && DlArgs.NeedsFfmpeg(j.Options) ? "FFmpeg isn't installed yet. Install it in Settings › Updates & tools." : null) ?? DriveHold(j.Folder, drives)
+                    string why = all ?? (j.IgnoreQuiet ? null : quiet) ?? (!Tools.HasFfmpeg && DlArgs.NeedsFfmpeg(j.Options) ? "FFmpeg is missing. Install it in Settings › Updates & tools." : null) ?? DriveHold(j.Folder, drives)
                               ?? (j.NotBefore > DateTime.UtcNow ? j.WaitWhy : null);
                     if (why != null)
                     {

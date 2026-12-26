@@ -11,7 +11,7 @@ namespace SOURDOH
     public static class AppPaths
     {
         public static string Exe, ExeDir, Data, Logs, Temp, Thumbs, SettingsFile, QueueFile, HistoryFile, ConvertQueueFile;
-        public static bool Portable, Installed;
+        public static bool Installed;
         public const string AppName = "SOURDOH";
         public static string Version { get { Version v = Assembly.GetExecutingAssembly().GetName().Version; return v.Major + "." + v.Minor + "." + v.Build; } }
 
@@ -20,9 +20,7 @@ namespace SOURDOH
             Exe = Assembly.GetEntryAssembly().Location;
             ExeDir = Path.GetDirectoryName(Exe);
             string over = Environment.GetEnvironmentVariable("SOURDOH_DATA");
-            Portable = File.Exists(Path.Combine(ExeDir, "portable.txt"));
             if (!string.IsNullOrEmpty(over)) Data = over;
-            else if (Portable) Data = Path.Combine(ExeDir, "data");
             else Data = Setup.DefaultData;
             Installed = Setup.IsInstalledCopy(Exe);
             Logs = Path.Combine(Data, "logs");
@@ -162,8 +160,6 @@ namespace SOURDOH
                 Problem = "Your settings can't be read right now (" + ex.Message.TrimEnd('.') + "). SOURDOH uses the defaults until you restart it, and leaves the file alone.";
                 Log.Write(Problem, "warn");
             }
-            // a new standalone copy adds nothing to Windows on its own
-            if (f == null && AppPaths.Portable) d.H("Bridge")["Protocol"] = false;
             if (d.H("Download").S("Folder").Length == 0) d.H("Download")["Folder"] = AppPaths.DefaultDownloads();
             if (d.H("Download").S("Template").Trim() == DefaultTemplate) d.H("Download")["Template"] = "";   // older default: now implied by an empty box
             if (d.H("Download").S("ArchiveFile").Length == 0) d.H("Download")["ArchiveFile"] = Path.Combine(AppPaths.Data, "archive.txt");

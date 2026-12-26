@@ -19,7 +19,8 @@ namespace SOURDOH
     // null = leave as it is (used when updating)
     public class InstallOptions { public bool? Desktop = true, Startup = true, Explorer = true; }
 
-    // How this copy runs: installed (per-user, %LOCALAPPDATA%\Programs\SOURDOH, no admin) or standalone (portable.txt + a data folder beside the exe).
+    // SOURDOH runs installed: for one user, in %LOCALAPPDATA%\Programs\SOURDOH, without admin rights. Any other copy of the exe installs,
+    // updates, or passes on to the installed one. The setup file also carries yt-dlp, FFmpeg and Deno (see Payload).
     // SOURDOH_SETUP_SANDBOX=<dir> redirects every path and registry key into a sandbox, for tests.
     public static class Setup
     {
@@ -40,7 +41,6 @@ namespace SOURDOH
         public static string ThisExe { get { return Assembly.GetEntryAssembly().Location; } }
         public static bool IsInstalled { get { return File.Exists(InstallExe); } }
         public static bool IsInstalledCopy(string exe) { return SamePath(Path.GetDirectoryName(exe), InstallDir); }
-        public static bool IsPortableCopy(string exe) { return File.Exists(Path.Combine(Path.GetDirectoryName(exe), "portable.txt")); }
 
         static bool SamePath(string a, string b)
         {
@@ -61,130 +61,91 @@ namespace SOURDOH
             if (a0 == "--install") return InstallCli(args);
             if (a0 == "--apply-update") return Updates.Apply(args);
             if (a0 == "--uninstall") return Uninstall(args.Contains("--quiet"), args.Contains("--remove-data"));
-            if (a0 == "--portable") { string err = MakePortable(ThisExe); return err == null ? -1 : 2; }
-            if (a0 == "--setup") return Welcome(ThisExe, args.Skip(1).ToArray(), true, (IsInstalled && !IsInstalledCopy(ThisExe)) || (!IsInstalled && Legacy.Installed));
+            if (a0 == "--setup") return Welcome(ThisExe, args.Skip(1).ToArray(), IsInstalled || Legacy.Installed);
             if (a0 == "--selftest" || a0 == "--screenshot" || a0 == "--exit") return -1;
             if (Environment.GetEnvironmentVariable("SOURDOH_DATA") != null && Sandbox == null) return -1;
             string exe = ThisExe;
-            if (IsInstalledCopy(exe) || IsPortableCopy(exe)) return -1;
+            if (IsInstalledCopy(exe)) return -1;
             if (IsInstalled) return HandOff(exe, args);
-            if (args.Contains("--exit")) return 0;
-            if (Legacy.Installed) return args.Contains("--tray") ? -1 : Welcome(exe, args, false, true);   // SOURDOH's old name, SARDO, is installed
-            // a start-up entry from before this choice existed: start quietly as before and ask when SOURDOH is opened by hand
-            if (args.Contains("--tray") && Directory.Exists(DefaultData)) return -1;
-            return Welcome(exe, args, false, false);
+            if (args.Contains("--exit") || args.Contains("--tray")) return 0;      // a quiet start has nothing to ask
+            return Welcome(exe, args, Legacy.Installed);     // SOURDOH's old name, SARDO, may be installed
         }
 
         // ---------------------------------------------------------------- the welcome window
-        // update: another build is installed; the Install choice becomes Update (or Reinstall for an older copy)
-        static int Welcome(string exe, string[] args, bool installOnly, bool update)
+        // update: another build is installed (or SARDO), and this one takes its place
+        static int Welcome(string exe, string[] args, bool update)
         {
             EnsureUi();
+            if (!Environment.Is64BitOperatingSystem) { Message("SOURDOH needs 64-bit Windows", "This PC runs a 32-bit version of Windows 10. The programs SOURDOH works with don't run on it."); return 1; }
+            if (Payload.Broken(exe)) { Message("The setup file is incomplete", Damaged); return 1; }
             Window w = UiRes.Parse<Window>("Setup.xaml");
             w.Icon = Themes.LogoBitmap(64, (ImageSource)Application.Current.Resources["Logo"]);
             Func<string, object> F = n => w.FindName(n);
-            RadioButton optInstall = (RadioButton)F("optInstall"), optPortable = (RadioButton)F("optPortable");
-            FrameworkElement pnlInstall = (FrameworkElement)F("pnlInstall"), pnlPortable = (FrameworkElement)F("pnlPortable"), choices = (FrameworkElement)F("choices"), body = (FrameworkElement)F("body");
             CheckBox chkDesktop = (CheckBox)F("chkDesktop"), chkStartup = (CheckBox)F("chkStartup"), chkExplorer = (CheckBox)F("chkExplorer");
-            TextBlock txtError = (TextBlock)F("txtError"), txtNote = (TextBlock)F("txtNote");
+            TextBlock txtError = (TextBlock)F("txtError"), txtNote = (TextBlock)F("txtNote"), txtTitle = (TextBlock)F("txtTitle"), txtSub = (TextBlock)F("txtSub"), txtMore = (TextBlock)F("txtMore");
             Button btnGo = (Button)F("btnGo"), btnCancel = (Button)F("btnCancel"), btnClose = (Button)F("btnClose");
-            string dir = Path.GetDirectoryName(exe);
-            ((TextBlock)F("txtInstallPath")).Text = "Installs to  " + InstallDir;
-            ((TextBlock)F("txtPortablePath")).Text = dir;
-            ((TextBlock)F("txtPortableNote")).Text = "Settings, history and downloaded tools go in a \"data\" folder next to SOURDOH.exe." +
-                (BusyFolder(dir) ? " This folder holds other files too, so you may want to give SOURDOH a folder of its own first." : "");
-            if (installOnly)
-            {
-                choices.Visibility = Visibility.Collapsed;
-                ((TextBlock)F("txtTitle")).Text = "Install SOURDOH";
-                ((TextBlock)F("txtSub")).Text = IsPortableCopy(exe) ? (File.Exists(Path.Combine(DefaultData, "settings.json")) ? "Uses the settings and history of your earlier installation." : "Your settings, queue and history come along.") : "Adds SOURDOH to the Start menu and to Apps.";
-            }
-            if (OtherInstanceRunning()) txtNote.Text = "SOURDOH is running. It will close and reopen.";
-            bool older = false;
-            bool legacy = update && !IsInstalled && Legacy.Installed;
+            ProgressBar bar = (ProgressBar)F("bar");
+            Payload carried = null; try { carried = Payload.Open(exe); } catch (Exception ex) { Log.Write("Setup: " + ex.Message, "error"); }
+            long size = carried == null ? 0 : carried.Items.Sum(i => i.Size);
+            txtMore.Text = size > 0 ? "yt-dlp, FFmpeg and everything else it needs are included." : "";
+            ((TextBlock)F("txtInstallPath")).Text = "For you only, no admin rights needed" + (size > 0 ? "  ·  " + U.FormatBytes(size) : "") + "\n" + InstallDir;
+            string goLabel = "Install";
+            bool legacy = update && !IsInstalled;
             if (legacy)
             {
-                string vo = Short(FileVer(Legacy.Exe)), vn = Short(FileVer(exe));
-                ((TextBlock)F("txtTitle")).Text = "Update SARDO to SOURDOH";
-                ((TextBlock)F("txtSub")).Text = "SARDO " + vo + " is installed   \u2192   this is SOURDOH " + vn;
-                ((TextBlock)F("txtInstallTitle")).Text = "Update";
-                ((TextBlock)F("icoInstall")).Text = "\uE895";
-                ((TextBlock)F("txtInstallDesc")).Text = "SARDO is now called SOURDOH. This replaces it and brings your settings, queue, history and downloaded tools along.";
-                ((TextBlock)F("txtInstallSmall")).Text = "The old SARDO folder in AppData stays as a backup";
-                ((TextBlock)F("txtBadge")).Text = "New name";
-                ((TextBlock)F("txtPortableDesc")).Text = "Runs this copy from its folder instead, and leaves SARDO installed.";
+                txtTitle.Text = "Update SARDO to SOURDOH";
+                txtSub.Text = "SARDO " + Short(FileVer(Legacy.Exe)) + " is installed   \u2192   this is SOURDOH " + Short(FileVer(exe));
+                txtMore.Text = "SARDO is now called SOURDOH. Your settings, queue and history come along, and the old SARDO folder in AppData stays as a backup.";
                 chkDesktop.IsChecked = File.Exists(Legacy.DesktopLink);
                 chkStartup.IsChecked = Legacy.StartupOn;
-                chkExplorer.IsChecked = true;
                 btnCancel.Content = "Open SARDO";
                 txtNote.Text = Legacy.Running ? "SARDO will close for the update." : "";
+                goLabel = "Update";
             }
             else if (update)
             {
                 Version vi = FileVer(InstallExe), vt = FileVer(exe);
+                bool same = SameProgram(exe, InstallExe);
                 DateTime di = File.GetLastWriteTime(InstallExe), dt = File.GetLastWriteTime(exe);
-                older = vi > vt || (vi == vt && di > dt);
+                bool older = !same && (vi > vt || (vi == vt && di > dt));
                 string vis = Short(vi), vts = Short(vt);
-                if (vis == vts) { vis += " (" + di.ToString("d MMM, HH:mm") + ")"; vts += " (" + dt.ToString("d MMM, HH:mm") + ")"; }
-                ((TextBlock)F("txtTitle")).Text = older ? "SOURDOH is already installed" : "Update SOURDOH";
-                ((TextBlock)F("txtSub")).Text = "Installed: " + vis + "   →   this copy: " + vts;
-                ((TextBlock)F("txtInstallTitle")).Text = older ? "Reinstall this version" : "Update";
-                ((TextBlock)F("icoInstall")).Text = older ? "\uE777" : "\uE895";
-                ((TextBlock)F("txtInstallDesc")).Text = older ? "This copy is older than the installed SOURDOH. Replacing it goes back to version " + vts + "."
-                    : "Replaces the installed SOURDOH with this version. Your settings, queue and history stay.";
-                ((TextBlock)F("txtInstallSmall")).Text = "Unfinished downloads continue afterwards";
-                ((TextBlock)F("txtBadge")).Text = older ? "Older" : "New version";
-                if (older) ((Border)F("badgeRec")).Background = (Brush)Application.Current.Resources["Warn"];
-                ((TextBlock)F("txtPortableDesc")).Text = "Runs this copy from its folder instead, next to the installed one. Good for trying a version out.";
+                if (vis == vts && !same) { vis += " (" + di.ToString("d MMM, HH:mm") + ")"; vts += " (" + dt.ToString("d MMM, HH:mm") + ")"; }
+                txtTitle.Text = same ? "Repair SOURDOH" : older ? "SOURDOH is already installed" : "Update SOURDOH";
+                txtSub.Text = same ? "SOURDOH " + vis + " is installed, but parts of it are missing." : "Installed: " + vis + "   \u2192   this copy: " + vts;
+                txtMore.Text = same ? "This puts them back. Your settings, queue and history stay." : older ? "This copy is older. Installing it goes back to version " + vts + "."
+                    : "Your settings, queue and history stay, and unfinished downloads continue.";
                 chkDesktop.IsChecked = File.Exists(DesktopLink);
                 chkStartup.IsChecked = StartupOn();
                 chkExplorer.IsChecked = MenuOn();
                 btnCancel.Content = "Open installed";
-                txtNote.Text = OtherInstanceRunning() ? "SOURDOH will close for the update and reopen." : "";
+                txtNote.Text = OtherInstanceRunning() ? "SOURDOH will close for this and reopen." : "";
+                goLabel = same ? "Repair" : older ? "Go back" : "Update";
             }
-            else if (!installOnly && File.Exists(Path.Combine(DefaultData, "settings.json")))
-                ((TextBlock)F("txtInstallSmall")).Text = "Keeps your settings from the earlier SOURDOH";
-            else if (!installOnly && Legacy.HasData)
-                ((TextBlock)F("txtInstallSmall")).Text = "Brings your settings over from SARDO";
-            string goLabel = update ? (older ? "Reinstall" : "Update") : "Install";
+            else if (File.Exists(Path.Combine(DefaultData, "settings.json"))) txtNote.Text = "Your settings and history from the earlier SOURDOH are kept.";
+            else if (Legacy.HasData) txtNote.Text = "Your settings from SARDO come along.";
             btnGo.Content = goLabel;
-            Action sync = () =>
-            {
-                bool inst = optInstall.IsChecked == true;
-                pnlInstall.Visibility = inst ? Visibility.Visible : Visibility.Collapsed;
-                pnlPortable.Visibility = inst ? Visibility.Collapsed : Visibility.Visible;
-                btnGo.Content = inst ? goLabel : "Start";
-                txtError.Visibility = Visibility.Collapsed;
-                Anim.Enter(inst ? pnlInstall : pnlPortable);
-            };
-            optInstall.Checked += (s, e) => sync();
-            optPortable.Checked += (s, e) => sync();
             int result = 0;
             bool busy = false;
+            Action<bool> enable = on => btnGo.IsEnabled = btnCancel.IsEnabled = btnClose.IsEnabled = chkDesktop.IsEnabled = chkStartup.IsEnabled = chkExplorer.IsEnabled = on;
             btnGo.Click += (s, e) =>
             {
                 if (busy) return;
                 txtError.Visibility = Visibility.Collapsed;
-                if (optInstall.IsChecked != true)
-                {
-                    string err = MakePortable(exe);
-                    if (err == null && !StopRunning()) err = StillRunning;
-                    if (err != null) { txtError.Text = err; txtError.Visibility = Visibility.Visible; return; }
-                    result = -1; w.Close(); return;
-                }
-                busy = true;
-                btnGo.IsEnabled = btnCancel.IsEnabled = optInstall.IsEnabled = optPortable.IsEnabled = chkDesktop.IsEnabled = chkStartup.IsEnabled = chkExplorer.IsEnabled = false;
-                btnGo.Content = update ? "Updating…" : "Installing…";
+                busy = true; enable(false);
+                string doing = goLabel == "Update" ? "Updating" : goLabel == "Repair" ? "Repairing" : "Installing";
+                btnGo.Content = doing + "…";
+                bar.Visibility = Visibility.Visible; bar.IsIndeterminate = true;
                 InstallOptions o = new InstallOptions { Desktop = chkDesktop.IsChecked == true, Startup = chkStartup.IsChecked == true, Explorer = chkExplorer.IsChecked == true };
                 Thread t = new Thread(() =>
                 {
-                    string err = Install(exe, o);
+                    string err = Install(exe, o, part => w.Dispatcher.BeginInvoke(new Action(() => { bar.IsIndeterminate = false; bar.Value = part; btnGo.Content = doing + "… " + (int)(part * 100) + "%"; })));
                     w.Dispatcher.BeginInvoke(new Action(() =>
                     {
                         busy = false;
                         if (err == null) try { Launch(InstallExe, args.Concat(new[] { update ? "--updated" : "--installed" }).ToArray()); result = 0; w.Close(); return; }
                             catch (Exception ex) { err = "SOURDOH is installed, but Windows couldn't start it: " + ex.Message; }
-                        btnGo.IsEnabled = btnCancel.IsEnabled = optInstall.IsEnabled = optPortable.IsEnabled = chkDesktop.IsEnabled = chkStartup.IsEnabled = chkExplorer.IsEnabled = true;
+                        enable(true);
+                        bar.Visibility = Visibility.Collapsed; bar.IsIndeterminate = false;
                         btnGo.Content = goLabel;
                         txtError.Text = err; txtError.Visibility = Visibility.Visible;
                     }));
@@ -204,45 +165,25 @@ namespace SOURDOH
             w.MouseLeftButtonDown += (s, e) => { try { w.DragMove(); } catch { } };
             w.Loaded += (s, e) =>
             {
-                Anim.Enter(body); w.Activate();
-                string auto = Environment.GetEnvironmentVariable("SOURDOH_SETUP_AUTO");   // test hook: press a choice
-                if (auto == "install" || auto == "portable")
-                {
-                    (auto == "install" ? optInstall : optPortable).IsChecked = true;
-                    btnGo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                }
+                Anim.Enter((FrameworkElement)F("body")); w.Activate();
+                if (Environment.GetEnvironmentVariable("SOURDOH_SETUP_AUTO") == "install") btnGo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));   // tests press the button this way
             };
-            if (Environment.GetEnvironmentVariable("SOURDOH_SETUP_SHOT_PORTABLE") != null) optPortable.IsChecked = true;
             if (Environment.GetEnvironmentVariable("SOURDOH_SETUP_SHOT") != null) { Tests.ShotWindow(w, Environment.GetEnvironmentVariable("SOURDOH_SETUP_SHOT")); return 0; }
             w.ShowDialog();
             return result;
-        }
-
-        static bool BusyFolder(string dir)
-        {
-            try
-            {
-                string d = Path.GetFullPath(dir).TrimEnd('\\');
-                foreach (Environment.SpecialFolder f in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.UserProfile })
-                    if (string.Equals(d, Environment.GetFolderPath(f).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return true;
-                if (string.Equals(d, AppPaths.SystemDownloads().TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return true;
-                return Directory.EnumerateFileSystemEntries(dir).Count(p => !Path.GetFileName(p).StartsWith("SOURDOH", StringComparison.OrdinalIgnoreCase)
-                    && !new[] { "data", "extension", "portable.txt", "bin", "README.md", "assets", "src", "build.ps1" }.Contains(Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)) > 6;
-            }
-            catch { return false; }
         }
 
         // another build of SOURDOH is already installed: open it, or update it with this copy
         static int HandOff(string exe, string[] args)
         {
             bool quiet = args.Contains("--tray") || args.Any(a => a.StartsWith("sourdoh:", StringComparison.OrdinalIgnoreCase)) || args.Contains("--quick");
-            if (!quiet && !FilesEqual(exe, InstallExe)) return Welcome(exe, args, false, true);
+            if (!quiet && (!SameProgram(exe, InstallExe) || PartsMissing(exe))) return Welcome(exe, args, true);
             try { Launch(InstallExe, args); return 0; }
             catch (Exception ex)
             {
                 // the installed program is damaged: offer to put this copy in its place
                 Log.Write("Starting " + InstallExe + ": " + ex.Message, "error");
-                return args.Contains("--tray") ? 1 : Welcome(exe, args, false, true);
+                return args.Contains("--tray") ? 1 : Welcome(exe, args, true);
             }
         }
 
@@ -252,35 +193,35 @@ namespace SOURDOH
         }
         static string Short(Version v) { return v.Major + "." + v.Minor + "." + Math.Max(0, v.Build); }
 
-        static bool FilesEqual(string a, string b)
+        // the same program, whatever travels behind it
+        static bool SameProgram(string a, string b)
         {
             try
             {
-                if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
-                using (SHA1 h = SHA1.Create())
-                {
-                    byte[] x, y;
-                    using (FileStream f = File.OpenRead(a)) x = h.ComputeHash(f);
-                    using (FileStream f = File.OpenRead(b)) y = h.ComputeHash(f);
-                    return x.SequenceEqual(y);
-                }
+                long n = Payload.ProgramLength(a);
+                if (n != Payload.ProgramLength(b)) return false;
+                return Sha(a, n).SequenceEqual(Sha(b, n));
             }
             catch { return false; }
         }
 
-        // ---------------------------------------------------------------- standalone
-        public static string MakePortable(string exe)
+        static byte[] Sha(string file, long length)
         {
-            string dir = Path.GetDirectoryName(exe);
-            try
+            using (SHA256 h = SHA256.Create())
+            using (FileStream f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
-                File.WriteAllText(Path.Combine(dir, "portable.txt"), "SOURDOH runs standalone from this folder and keeps everything in the \"data\" folder.\r\nDelete this file to use the normal data folder (%APPDATA%\\SOURDOH) instead.\r\n");
+                byte[] buf = new byte[81920]; int n;
+                while (length > 0 && (n = f.Read(buf, 0, (int)Math.Min(buf.Length, length))) > 0) { h.TransformBlock(buf, 0, n, null, 0); length -= n; }
+                h.TransformFinalBlock(buf, 0, 0);
+                return h.Hash;
             }
-            catch (Exception ex) { return "SOURDOH can't save its settings in " + dir + " (" + ex.Message.TrimEnd('.') + "). Move SOURDOH.exe to a folder of your own, or install it."; }
-            string data = Path.Combine(dir, "data");
-            if (!Directory.Exists(data) && File.Exists(Path.Combine(DefaultData, "settings.json"))) CopyData(DefaultData, data);
-            else if (!Directory.Exists(data) && Legacy.HasData) CopyData(Legacy.Data, data);
-            return null;
+        }
+
+        // this setup brings a program that isn't in the install folder any more
+        static bool PartsMissing(string exe)
+        {
+            try { Payload p = Payload.Open(exe); return p != null && p.Items.Any(i => !File.Exists(Path.Combine(InstallDir, i.Name))); }
+            catch { return false; }
         }
 
         // settings, queue, history, the download archive and downloaded tools; paths inside them that pointed at the old data folder are
@@ -343,8 +284,10 @@ namespace SOURDOH
         static bool MenuOn() { try { return InstallExe.Equals(ShellMenu.Owner, StringComparison.OrdinalIgnoreCase); } catch { return false; } }
 
         // copies this exe to the install folder and registers it with Windows (all per-user). Returns an error, or null.
-        public static string Install(string src, InstallOptions o)
+        // progress: 0 to 1 while the programs that come with SOURDOH are unpacked
+        public static string Install(string src, InstallOptions o, Action<double> progress = null)
         {
+            if (Payload.Broken(src)) return Damaged;
             if (!StopRunning()) return StillRunning;
             if (!Legacy.Stop()) return "SARDO is still running and didn't close. Exit it from the tray icon, then try again.";
             try { if (AppPaths.Logs != null && Environment.GetEnvironmentVariable("SOURDOH_DATA") == null) Directory.CreateDirectory(AppPaths.Logs); } catch { }
@@ -354,11 +297,8 @@ namespace SOURDOH
             {
                 Legacy.MigrateData();
                 Directory.CreateDirectory(InstallDir);
-                if (!SamePath(src, InstallExe)) ReplaceExe(src, InstallExe);
+                if (!SamePath(src, InstallExe)) { UnpackParts(src, progress); ReplaceExe(src, InstallExe); }
                 ExtractExtension(Path.Combine(InstallDir, "extension"));
-                string pdata = Path.Combine(Path.GetDirectoryName(src), "data");
-                if (IsPortableCopy(src) && !SamePath(pdata, DefaultData) && File.Exists(Path.Combine(pdata, "settings.json")) && !File.Exists(Path.Combine(DefaultData, "settings.json")))
-                    CopyData(pdata, DefaultData);
                 Shortcut(StartMenuLink, InstallExe);
                 if (o.Desktop == false) U.TryDelete(DesktopLink);
                 else if (o.Desktop == true || oldDesktop || File.Exists(DesktopLink)) Shortcut(DesktopLink, InstallExe);
@@ -376,27 +316,67 @@ namespace SOURDOH
             return null;
         }
 
+        const string Damaged = "The download didn't finish, or the file was changed. Download SOURDOHSetup again.";
+
+        // yt-dlp, FFmpeg, FFprobe, Deno and the licenses. Files that are already right stay, and so does a yt-dlp that updated itself.
+        static void UnpackParts(string src, Action<double> progress)
+        {
+            Payload p = Payload.Open(src);
+            if (p == null) return;
+            foreach (Payload.Item i in p.Items) U.TryDelete(Path.Combine(InstallDir, i.Name) + ".old");
+            List<Payload.Item> need = p.Items.Where(i => !Payload.Same(Path.Combine(InstallDir, i.Name), i) && !NewerYtDlp(i)).ToList();
+            long size = need.Sum(i => i.Size) + 32 * 1048576, free = Native.FreeSpace(InstallDir);
+            if (need.Count > 0 && free >= 0 && free < size) throw new IOException(NoSpace(InstallDir, free, size));
+            p.Unpack(InstallDir, need, progress);
+            foreach (Payload.Item i in need) { string to = Path.Combine(InstallDir, i.Name); Swap(to + ".new", to); U.TryDelete(to + ".old"); }
+            Log.Write("Unpacked " + need.Count + " of " + p.Items.Count + " files that come with SOURDOH");
+        }
+
+        static bool NewerYtDlp(Payload.Item i)
+        {
+            string have = Path.Combine(InstallDir, i.Name); Version mine;
+            if (!i.Name.EndsWith("yt-dlp.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(have) || !Version.TryParse(i.Version, out mine)) return false;
+            return FileVer(have) > mine;
+        }
+
+        static string NoSpace(string at, long free, long need) { return "there isn't enough space on drive " + Path.GetPathRoot(at).TrimEnd('\\') + " (" + U.FormatBytes(free) + " free, " + U.FormatBytes(need) + " needed)."; }
+
         // The new exe is written beside the old one, checked, and then swapped in: a full drive or an interrupted copy never damages the
         // installed program. (Written as a new file, like any installer does, so it doesn't carry the download's "from the internet" mark.)
         internal static void ReplaceExe(string src, string dest)
         {
             string tmp = dest + ".new", old = dest + ".old";
             U.TryDelete(tmp); U.TryDelete(old);
-            long need = new FileInfo(src).Length + 4 * 1048576, free = Native.FreeSpace(Path.GetDirectoryName(dest));
-            if (free >= 0 && free < need) throw new IOException("there isn't enough space on drive " + Path.GetPathRoot(dest).TrimEnd('\\') + " (" + U.FormatBytes(free) + " free, " + U.FormatBytes(need) + " needed).");
+            long length = Payload.ProgramLength(src), need = length + 4 * 1048576, free = Native.FreeSpace(Path.GetDirectoryName(dest));
+            if (free >= 0 && free < need) throw new IOException(NoSpace(dest, free, need));
             try
             {
-                Retry(() => { using (FileStream i = File.OpenRead(src)) using (FileStream o = File.Create(tmp)) { i.CopyTo(o); o.Flush(true); } });
-                if (!FilesEqual(src, tmp)) throw new IOException("the copy didn't match the original. Please try again.");
                 Retry(() =>
                 {
-                    if (File.Exists(dest)) { File.SetAttributes(dest, FileAttributes.Normal); U.TryDelete(old); File.Move(dest, old); }
-                    try { File.Move(tmp, dest); }
-                    catch { if (!File.Exists(dest) && File.Exists(old)) File.Move(old, dest); throw; }
+                    using (FileStream i = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                    using (FileStream o = File.Create(tmp))
+                    {
+                        byte[] buf = new byte[81920]; int n;
+                        for (long left = length; left > 0 && (n = i.Read(buf, 0, (int)Math.Min(buf.Length, left))) > 0; left -= n) o.Write(buf, 0, n);
+                        o.Flush(true);
+                    }
                 });
+                if (new FileInfo(tmp).Length != length || !SameProgram(src, tmp)) throw new IOException("the copy didn't match the original. Please try again.");
+                Swap(tmp, dest);
             }
             catch { U.TryDelete(tmp); throw; }
             U.TryDelete(old);   // if it's still in use, the next start removes it
+        }
+
+        static void Swap(string from, string dest)
+        {
+            string old = dest + ".old";
+            Retry(() =>
+            {
+                if (File.Exists(dest)) { File.SetAttributes(dest, FileAttributes.Normal); U.TryDelete(old); File.Move(dest, old); }
+                try { File.Move(from, dest); }
+                catch { if (!File.Exists(dest) && File.Exists(old)) File.Move(old, dest); throw; }
+            });
         }
 
         // files can be locked for a moment by the program that just closed or by antivirus
@@ -470,7 +450,7 @@ namespace SOURDOH
                 k.SetValue("UninstallString", "\"" + InstallExe + "\" --uninstall");
                 k.SetValue("QuietUninstallString", "\"" + InstallExe + "\" --uninstall --quiet");
                 k.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
-                k.SetValue("EstimatedSize", (int)(new FileInfo(InstallExe).Length / 1024) + 80, RegistryValueKind.DWord);
+                k.SetValue("EstimatedSize", (int)(new DirectoryInfo(InstallDir).GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) / 1024), RegistryValueKind.DWord);
                 k.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
             }

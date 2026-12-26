@@ -5,11 +5,12 @@
 - `src/*.cs`: the program, C# 5 and WPF on .NET Framework 4.8. `build.ps1` compiles it with the compiler that comes with Windows, so newer C# (`$""`, `?.`, `nameof`, `out var`) doesn't work.
 - `src/xaml`: the windows and the style sheet. They travel inside the exe and are read at start.
 - `extension`: the browser extension (Manifest V3, plain JavaScript). It travels inside the exe too.
-- `tools`: tests, and the tools that sign updates.
+- `third_party`: the programs that come with SOURDOH. `tools\fetch-deps.ps1` downloads the pinned versions; only their licenses are in git.
+- `tools`: tests, and the tools that make and sign the setup.
 
 | File | What it is about |
 |---|---|
-| `Program.cs`, `Setup.cs` | start, tray, notifications; installing and uninstalling |
+| `Program.cs`, `Setup.cs`, `Payload.cs` | start, tray, notifications; installing and uninstalling; the programs packed into the setup |
 | `Downloads.cs`, `Media.cs`, `Tools.cs`, `Login.cs` | the queue, reading links, yt-dlp and FFmpeg, browser logins |
 | `Convert.cs` | the converter |
 | `Bridge.cs` | the connection to the extension (127.0.0.1 only) |
@@ -35,7 +36,7 @@ SOURDOH.exe --screenshot <folder>
 ## Making a release
 
 1. Set the version in `src\Program.cs` (both attributes) and `extension\manifest.json`, and write the changelog.
-2. Build to `SOURDOHSetup-<version>.exe`: `build.ps1 -Out dist\SOURDOHSetup-1.0.1.exe`.
+2. Run `tools\fetch-deps.ps1`, then `tools\build-setup.ps1`. This makes `dist\SOURDOHSetup-<version>.exe`: SOURDOH.exe with yt-dlp, FFmpeg and Deno packed behind it.
 3. Sign it: `tools\sign-update.ps1 -Setup dist\SOURDOHSetup-1.0.1.exe -Key <key file>`. This writes `sourdoh-update.txt`.
 4. Make a release with the tag `v<version>` and upload both files. Installed copies find it within a day.
 

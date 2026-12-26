@@ -9,7 +9,8 @@ using System.Threading;
 
 namespace SOURDOH
 {
-    // Finds yt-dlp, FFmpeg/FFprobe and a JavaScript runtime (YouTube needs one to solve its player challenges).
+    // Finds yt-dlp, FFmpeg/FFprobe and a JavaScript runtime (YouTube needs one to solve its player challenges). The setup puts all of them
+    // into the bin folder beside SOURDOH.exe; other places are looked at when one is missing there, or when the user picked another copy.
     public static class Tools
     {
         public static string YtDlp, Ffmpeg, Ffprobe, Deno, Node, Bun;
@@ -17,9 +18,11 @@ namespace SOURDOH
         public static event Action Changed;
         static int _versionsLoading;
 
-        public const string MissingYtDlp = "yt-dlp isn't installed yet. Install it in Settings › Updates & tools.";
+        public const string MissingYtDlp = "yt-dlp is missing. Settings › Updates & tools gets it back.";
         public static bool HasYtDlp { get { return YtDlp != null; } }
         public static bool HasFfmpeg { get { return Ffmpeg != null; } }
+        // one of the programs that came with SOURDOH
+        public static bool Bundled(string path) { return path != null && string.Equals(Path.GetDirectoryName(path), Path.Combine(AppPaths.ExeDir, "bin"), StringComparison.OrdinalIgnoreCase); }
         public static string FfmpegDir { get { return Ffmpeg == null ? null : Path.GetDirectoryName(Ffmpeg); } }
 
         public static Dictionary<string, string> ChildEnv()

@@ -44,7 +44,7 @@ function banner() {
     case "foreign": return { title: "Another program uses port " + S.port, text: "Set the same free port here and in SOURDOH › Settings › Browser extension.", go: "Options" };
     case "port": return { title: "SOURDOH is on port " + usualPort, text: "This extension is set to port " + S.port + ".", go: "Use " + usualPort };
   }
-  return ready ? null : { title: "yt-dlp isn't installed yet", text: "Open SOURDOH once to set it up.", go: "Open" };
+  return ready ? null : { title: "yt-dlp is missing", text: "Open SOURDOH to get it back.", go: "Open" };
 }
 
 function render() {
