@@ -565,8 +565,25 @@ namespace SOURDOH
                 }
                 catch (Exception ex) { Log.Write("Moving the program out of the way: " + ex.Message, "warn"); DeleteAfterExit(InstallDir, true); return true; }
             }
-            for (int i = 0; i < 12 && Directory.Exists(InstallDir); i++) { try { Directory.Delete(InstallDir, true); } catch { Thread.Sleep(250); } }
+            for (int i = 0; i < 40 && Directory.Exists(InstallDir); i++)
+            {
+                try { Directory.Delete(InstallDir, true); }
+                catch { if (i >= 4 && i % 4 == 0) MoveAside(InstallDir); Thread.Sleep(250); }
+            }
             return !Directory.Exists(InstallDir);
+        }
+
+        // A file that a virus scanner is reading, or a program that still runs, can't be deleted but usually be moved. It goes the same way as the exe.
+        static void MoveAside(string dir)
+        {
+            if (!SamePath(Path.GetPathRoot(Path.GetTempPath()), Path.GetPathRoot(dir))) return;
+            string[] files; try { files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories); } catch { return; }
+            foreach (string f in files)
+            {
+                string gone = Path.Combine(Path.GetTempPath(), "SOURDOH-removed-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
+                try { File.Move(f, gone); } catch { continue; }
+                U.TryDelete(gone); if (File.Exists(gone)) DeleteAfterExit(gone, false);
+            }
         }
 
         static void RemoveIntegration()

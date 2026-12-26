@@ -224,6 +224,10 @@ public static class W {
             Check 'the moved exe is cleaned up' (Till 15 { -not (Get-ChildItem $env:TEMP -Filter 'SOURDOH-removed-*.tmp' | Where-Object { $oldTmp -notcontains $_.Name }) })
             Quiet
             Check 'installing again right after works, with the old settings' ((Test-Path $app) -and (Json "$data\settings.json").General.StartWithWindows)
+            $busy = Start-Process "$inst\bin\deno.exe" 'eval "setTimeout(()=>{},25000)"' -PassThru -WindowStyle Hidden; Start-Sleep 1
+            $c = Run $app '--uninstall --quiet'
+            Check 'a program that still runs from the folder is no obstacle' ($c -eq 0 -and -not $busy.HasExited -and -not (Test-Path $inst)) "exit $c"
+            Stop-Process -Id $busy.Id -Force -Confirm:$false; Quiet
             $c = Run $app '--uninstall --quiet --remove-data'
             Check 'uninstalling with the data removes both' ($c -eq 0 -and -not (Test-Path $inst) -and -not (Test-Path $data)) "exit $c"
         }

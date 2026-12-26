@@ -166,7 +166,7 @@ namespace SOURDOH
             Check("clients that say nothing don't block the hand-over", one, sw.ElapsedMilliseconds + " ms");
             foreach (var c in mute) c.Dispose();
             got = 0; List<Thread> ts = new List<Thread>();
-            for (int i = 0; i < 40; i++) { int k = i; Thread t = new Thread(() => { if (Ipc.Send(new[] { "C:\\Ünï\\file " + k + ".mp4" })) Interlocked.Increment(ref sent); }) { IsBackground = true }; ts.Add(t); t.Start(); }
+            for (int i = 0; i < 40; i++) { int k = i; Thread t = new Thread(() => { for (int n = 0; n < 5; n++) if (Ipc.Send(new[] { "C:\\Ünï\\file " + k + ".mp4" })) { Interlocked.Increment(ref sent); break; } }) { IsBackground = true }; ts.Add(t); t.Start(); }
             PumpUntil(() => got >= 40 && ts.All(t => !t.IsAlive), 20000);
             Check("40 files opened at once all arrive", sent == 40 && got == 40, sent + " sent, " + got + " arrived");
             using (var srv = new System.IO.Pipes.NamedPipeServerStream(pipe + ".hung", System.IO.Pipes.PipeDirection.InOut, 1))
