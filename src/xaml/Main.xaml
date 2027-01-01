@@ -813,6 +813,7 @@
                   </StackPanel>
                   <StackPanel Style="{StaticResource FieldRow}"><TextBlock Text="HDR video to standard colors" Style="{StaticResource Label}"/><ComboBox x:Name="cmbTonemap" AutomationProperties.Name="HDR video to standard colors"/></StackPanel>
                   <CheckBox x:Name="chkTenBit" Margin="0,0,0,12"><TextBlock Text="Keep 10-bit color" TextWrapping="Wrap"/></CheckBox>
+                  <CheckBox x:Name="chkDeinterlace" Margin="0,0,0,12" ToolTip="TV recordings, DVDs and old camcorders store every picture as two halves, which shows as stripes when something moves"><TextBlock Text="Remove interlacing stripes" TextWrapping="Wrap"/></CheckBox>
                   <CheckBox x:Name="chkHwDecode" Margin="0,0,0,12" ToolTip="Helps with 4K and 8K AV1 or HEVC files on slow processors"><TextBlock Text="Read the source with the graphics card" TextWrapping="Wrap"/></CheckBox>
                   <CheckBox x:Name="chkFaststart" Margin="0,0,0,12" ToolTip="Puts the index at the front of the file, so web players start it at once"><TextBlock Text="Start playing before it's fully loaded (web)" TextWrapping="Wrap"/></CheckBox>
                 </StackPanel>

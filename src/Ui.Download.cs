@@ -446,17 +446,17 @@ namespace SOURDOH
         {
             if (txtFilePreview == null || _opt == null) return;
             MediaInfo mi = _info;
-            string prefix = "", tpl = ItemTemplate(1, 1);
+            string tpl = ItemTemplate(1, 1);
             if (mi != null && mi.IsPlaylist)
             {
                 List<PlaylistEntry> picked = mi.Entries.Where(e => e.Selected && !e.IsPlaylist).ToList();
                 PlaylistEntry first = picked.FirstOrDefault();
                 tpl = ItemTemplate(first == null ? 1 : PlaylistNumber(first, 1), mi.Entries.Count);
-                if (!FixedName() && Conf.S.H("Download").B("PlaylistNumbers") && first != null) prefix = Padded(first.Index, mi.Entries.Count) + " - ";
+                if (!FixedName() && Conf.S.H("Download").B("PlaylistNumbers") && first != null) tpl = Naming.Numbered(tpl ?? Conf.Template, Padded(first.Index, mi.Entries.Count) + " - ");
                 mi = first == null ? null : new MediaInfo { Title = first.Title, Id = first.Id, Channel = mi.Channel, Uploader = mi.Uploader, PlaylistTitle = mi.PlaylistTitle };
             }
             else if (_state == "links") tpl = ItemTemplate(1, UrlsInBox().Count);
-            string name = prefix + Naming.Preview(tpl, mi, PreviewExt());
+            string name = Naming.Preview(tpl, mi, PreviewExt());
             Set(txtFilePreview, "Saved as " + name);
             txtFilePreview.ToolTip = Path.Combine(Conf.S.H("Download").S("Folder"), name);
         }
@@ -898,7 +898,7 @@ namespace SOURDOH
                     {
                         n++;
                         string t2 = ItemTemplate(PlaylistNumber(e, n), of);
-                        if (!FixedName()) t2 = (d.B("PlaylistNumbers") ? Padded(e.Index, of) + " - " : "") + (t2 ?? Conf.Template);
+                        if (!FixedName()) t2 = Naming.Numbered(t2 ?? Conf.Template, d.B("PlaylistNumbers") ? Padded(e.Index, of) + " - " : "");
                         DlJob j = Downloads.Add(e.Url, o, pname, null, f2, t2, !paused);
                         if (j != null) { if (j.Title.Length == 0) j.Title = e.Title; if (j.Duration <= 0) j.Duration = e.Duration; }
                         took(j);

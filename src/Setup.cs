@@ -666,7 +666,8 @@ namespace SOURDOH
 
         public static void Launch(string exe, string[] args)
         {
-            ProcessStartInfo psi = new ProcessStartInfo(exe, U.ArgString(args)) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) };
+            // through the shell, which passes no open handles on: up to 1.0.1, the closed SOURDOH left its port for the extension to this program
+            ProcessStartInfo psi = new ProcessStartInfo(exe, U.ArgString(args)) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) };
             using (Process.Start(psi)) { }
         }
 

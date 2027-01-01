@@ -51,7 +51,8 @@ namespace SOURDOH
             string p = (Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Process) ?? "") + ";" +
                        (Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User) ?? "") + ";" +
                        (Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Machine) ?? "");
-            foreach (string d in p.Split(';')) { string x = d.Trim().Trim('"'); if (x.Length > 0) yield return Environment.ExpandEnvironmentVariables(x); }
+            // not on network shares: one that can't be reached would hold up the start for many seconds
+            return p.Split(';').Select(d => Environment.ExpandEnvironmentVariables(d.Trim().Trim('"')).TrimEnd('\\')).Where(d => d.Length > 0 && !d.StartsWith("\\\\")).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         // on the PATH this process (and so yt-dlp) has; a tool installed a minute ago is only on the user's PATH in the registry

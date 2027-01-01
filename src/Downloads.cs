@@ -31,7 +31,10 @@ namespace SOURDOH
         internal readonly List<string> Dests = new List<string>();
         internal bool IgnoreQuiet;           // "download now": don't wait for quiet hours
         internal bool SlowRun;               // this run uses the quiet-hours limit
-        internal bool IsLive, Held, Redo, MustForce, Renamed;
+        internal bool IsLive, Held, Redo;
+        internal string Replace;            // "download again": the file the new copy takes the place of
+        // yt-dlp finishes here, away from the user's files; the result moves to Folder at the end
+        internal string OutDir { get { return TempDir == null ? null : TempDir + "\\out"; } }
         internal string WaitWhy;             // found by the worker (a network folder is away); valid until NotBefore
         internal DateTime NotBefore;         // an automatic retry waits a moment
         internal Thread Worker;
@@ -115,7 +118,7 @@ namespace SOURDOH
     {
         public const string ProgressTemplate = "download:SOURDOH|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(info.vcodec)s|%(info.acodec)s";
         public const string PpTemplate = "postprocess:SOURDOHPP|%(progress.status)s|%(progress.postprocessor)s";
-        public const string MetaTemplate = "video:%(.{id,title,uploader,channel,duration,thumbnail,webpage_url,filesize_approx,format,resolution,ext,height,fps,vcodec,acodec,is_live})j";
+        public const string MetaTemplate = "video:%(.{id,filename,format_id,title,uploader,channel,duration,thumbnail,webpage_url,filesize_approx,format,resolution,ext,height,fps,vcodec,acodec,is_live})j";
 
         // the format-selection part (also used to preview what will be picked)
         public static List<string> Selection(Hash o)
@@ -137,7 +140,9 @@ namespace SOURDOH
             if (custom.Length > 0) { a.Add("-f"); a.Add(custom); }
             else
             {
-                a.Add("-f"); a.Add(mode == "videoonly" ? "bv/b" : "bv*+ba/b");
+                // a limit, not a wish: sorting by it would take 720p60 before 1080p30. Without anything below it, the best there is.
+                string mf = o.S("MaxFps"), cap = mf == "60" || mf == "30" ? "[fps<=?" + mf + "]" : null;
+                a.Add("-f"); a.Add(mode == "videoonly" ? (cap == null ? "" : "bv" + cap + "/b" + cap + "/") + "bv/b" : (cap == null ? "" : "bv*" + cap + "+ba/b" + cap + "/") + "bv*+ba/b");
                 List<string> sort = new List<string>();
                 string codec = o.S("Codec");
                 if (codec == "h264") sort.Add("vcodec:h264");
@@ -145,8 +150,6 @@ namespace SOURDOH
                 else if (codec == "av1") sort.Add("vcodec:av01");
                 else if (codec == "h265") sort.Add("vcodec:h265");
                 if (Conf.S.H("Download").B("PreferSdr")) sort.Add("hdr:sdr");
-                string mf = o.S("MaxFps");
-                if (mf == "60" || mf == "30") sort.Add("fps:" + mf);
                 string q = o.S("Quality");
                 sort.Add(q == "best" || q.Length == 0 ? "res" : "res:" + q);
                 if (cont == "mp4" || cont == "mov") sort.Add("acodec:aac");
@@ -203,10 +206,18 @@ namespace SOURDOH
             });
         }
 
-        // "Title.%(ext)s" → "Title <tag>.%(ext)s", or null when the template has another ending
-        public static string TagTemplate(string template, string tag)
+        // yt-dlp fills in %NAME% and $NAME in folders, except between apostrophes: a playlist called "A$$AP" would land in "A$AP"
+        internal static string PathArg(string p)
         {
-            return template.EndsWith(".%(ext)s", StringComparison.Ordinal) ? template.Substring(0, template.Length - 8) + tag + ".%(ext)s" : null;
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < p.Length; i++)
+            {
+                char c = p[i];
+                if (c == '\'') { int e = p.IndexOf('\'', i + 1); if (e < 0) e = p.Length - 1; b.Append(p, i, e - i + 1); i = e; continue; }
+                if (c == '%' || c == '$') b.Append(c);
+                b.Append(c);
+            }
+            return b.ToString();
         }
 
         public static List<string> Build(DlJob j, string metaFile, string doneFile)
@@ -216,8 +227,10 @@ namespace SOURDOH
             List<string> a = YtInfo.BaseArgs();
             a.AddRange(new[] { "--newline", "--progress", "--no-playlist", "--progress-template", ProgressTemplate, "--progress-template", PpTemplate,
                                "--print-to-file", MetaTemplate, metaFile.Replace("%", "%%"), "--print-to-file", "after_move:%(filepath)j", doneFile.Replace("%", "%%") });
-            a.Add("-P"); a.Add(j.Folder);
-            if (j.TempDir != null) { a.Add("-P"); a.Add("temp:" + j.TempDir); }
+            // Never straight into the user's folder: yt-dlp takes a file of the same name there for its own. Saving the sound of a video that is
+            // already there as Clip.mp4 would make the MP3 from it and then delete it, and a second song called "Home" would be tagged into the first.
+            a.Add("-P"); a.Add(PathArg(j.OutDir ?? j.Folder));
+            if (j.TempDir != null) { a.Add("-P"); a.Add("temp:" + PathArg(j.TempDir)); }
             a.Add("-o"); a.Add(FitTemplate(string.IsNullOrWhiteSpace(j.Template) ? Conf.Template : j.Template, j.Folder));
             if (Tools.HasFfmpeg) { a.Add("--ffmpeg-location"); a.Add(Tools.FfmpegDir); }
             if (d.B("NoMtime")) a.Add("--no-mtime");
@@ -301,10 +314,9 @@ namespace SOURDOH
                 if (o.B("LiveFromStart")) a.Add("--live-from-start");
             }
             List<string> extra = U.SplitArgs(Conf.S.H("Advanced").S("ExtraYtdlp")).ToList();
-            // yt-dlp takes a picture or subtitles of the same name from the download folder to embed them, and then deletes them. In the temp folder
-            // it only finds its own, and the ones the user saved earlier stay.
-            if (j.TempDir != null && a.Contains("--embed-thumbnail") && !extra.Any(x => x.StartsWith("--write-", StringComparison.Ordinal) && x.EndsWith("thumbnail", StringComparison.Ordinal))) { a.Add("-P"); a.Add("thumbnail:" + j.TempDir); }
-            if (j.TempDir != null && a.Contains("no-keep-subs")) { a.Add("-P"); a.Add("subtitle:" + j.TempDir); }
+            // pictures and subtitles that are only there to be embedded: what yt-dlp leaves of them goes with the temp folder
+            if (j.TempDir != null && a.Contains("--embed-thumbnail") && !extra.Any(x => x.StartsWith("--write-", StringComparison.Ordinal) && x.EndsWith("thumbnail", StringComparison.Ordinal))) { a.Add("-P"); a.Add("thumbnail:" + PathArg(j.TempDir)); }
+            if (j.TempDir != null && a.Contains("no-keep-subs")) { a.Add("-P"); a.Add("subtitle:" + PathArg(j.TempDir)); }
             a.AddRange(extra);
             a.Add("--"); a.Add(j.Url);
             return a;
@@ -391,8 +403,6 @@ namespace SOURDOH
         static readonly object SaveLock = new object();
         static readonly HashSet<string> Low = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // drives that ran low; they need a little extra before the queue goes on
         static readonly Regex FormatsRx = new Regex(@"^\[info\] [^:]+: Downloading (\d+) format\(s\): (\S+)");
-        static readonly Regex SideRx = new Regex(@"^\[info\] Writing (?:video thumbnail .*?|video subtitles) to: (.+)$");
-        static readonly Regex HadRx = new Regex(@"^\[download\] (.+) has already been downloaded$");
 
         // replaced by the tests
         internal static Func<string, DriveType> DriveKind = root => new DriveInfo(root).DriveType;
@@ -718,7 +728,7 @@ namespace SOURDOH
         {
             if (!j.CanRetry && j.Status != "done") return;
             // "download again" on a finished download means a fresh copy, not "it's already there"
-            j.Redo = j.Status == "done" && File.Exists(j.OutputFile); j.MustForce = false;
+            j.Redo = j.Status == "done" && File.Exists(j.OutputFile); j.Replace = j.Redo ? j.OutputFile : null;
             Enqueue(j); j.Progress = 0; j.OutputFile = "";
             if (pump) { SaveSoon(); Pump(); }
         }
@@ -801,7 +811,10 @@ namespace SOURDOH
         class RunState
         {
             public int Streams = 1, StreamNo; public string CurKey; public double DoneBytes, CurTotal, CurDl;
-            public string LastError, SideName; public bool Skipped, AlreadyHad, MetaRead, SideThere, NotConverted, NoChapters, NoJs;
+            public string LastError; public bool Skipped, MetaRead, NotConverted, NoChapters, NoJs;
+            public bool Fresh;               // a new copy is wanted, whatever is there
+            public string Id = "", Format = "", Height = "", Stem;   // Stem: the name in the user's folder, without its ending
+            public string Had;               // the same download, finished earlier and still there
         }
 
         // null when everything is ready, otherwise the reason; wait = the queue should hold on rather than give up
@@ -830,7 +843,7 @@ namespace SOURDOH
 
         static void Run(DlJob j, List<string> args, string metaFile, string doneFile, bool overwrite)
         {
-            RunState st = new RunState();
+            RunState st = new RunState { Fresh = overwrite };
             bool wait;
             string problem = Prepare(j, Path.GetDirectoryName(metaFile), out wait);
             if (problem != null)
@@ -845,9 +858,6 @@ namespace SOURDOH
                 return;
             }
             U.TryDelete(metaFile); U.TryDelete(doneFile);
-            // --force-overwrites also throws away partial files, so a download that continues leaves it out (see AlreadyHad below)
-            bool forced = overwrite && (j.MustForce || Directory.GetFileSystemEntries(j.TempDir).Length == 0);
-            if (forced) args.Insert(0, "--force-overwrites");
             StreamWriter log = null;
             try { log = new StreamWriter(j.LogFile, false, new UTF8Encoding(false)); log.WriteLine("yt-dlp " + U.ArgString(args)); log.WriteLine(); } catch { log = null; }
             int exit = -1; string startErr = null;
@@ -855,7 +865,7 @@ namespace SOURDOH
             {
                 using (ChildProc p = ChildProc.Start(Tools.YtDlp, args, j.Folder, Limits.From(Conf.S.H("Performance"), "Dl"), Tools.ChildEnv(), line => OnLine(j, st, line, log, metaFile), null))
                 {
-                    lock (j.Sync) { j.Proc = p; if (j.StopReason != null) p.Kill(); }
+                    lock (j.Sync) { j.Proc = p; if (j.StopReason != null || st.Had != null) p.Kill(); }
                     p.WaitForExit(-1);
                     p.WaitForOutput(8000);
                     exit = p.ExitCode;
@@ -880,33 +890,38 @@ namespace SOURDOH
             catch { }
             string mode = j.Options.S("Mode"), note = null;
             bool side = mode == "thumb" || mode == "subs";
-            if (exit == 0 && startErr == null)
+            string stuck = null;
+            if (st.Had != null) { final = st.Had; exit = 0; startErr = null; }
+            else if (startErr == null && (exit == 0 || final != null && File.Exists(final)))
             {
-                if (side) final = SideFile(j, st, mode);
-                else if (st.NotConverted && !st.AlreadyHad && final != null && DlArgs.Loudness(j.Options) != null) note = EvenOut(j, final, log);
+                if (exit == 0 && st.NotConverted && final != null && DlArgs.Loudness(j.Options) != null) note = EvenOut(j, final, log);
+                try
+                {
+                    final = Place(j, st, final, side, log);
+                    if (Directory.Exists(j.OutDir) && Directory.GetFiles(j.OutDir, "*", SearchOption.AllDirectories).Length > 0) throw new IOException("some files are still in " + j.OutDir);   // never thrown away
+                }
+                catch (Exception ex) { stuck = "The finished file couldn't be moved to “" + j.Folder + "”: " + ex.Message.Trim(); WriteLog(log, ex.ToString()); }
             }
             if (log != null) { try { log.WriteLine(); log.WriteLine("exit code " + exit); log.Dispose(); } catch { } }
             U.TryDelete(metaFile); U.TryDelete(doneFile);
             string reason = j.StopReason;
-            if (exit == 0 || reason == "remove") CleanTemp(j);
+            if (exit == 0 && stuck == null || reason == "remove") CleanTemp(j);
             else if (reason == "cancel" && Conf.S.H("Download").B("DeletePartial")) DeletePartials(j);
             UiThread.Post(() =>
             {
                 lock (j.Sync) TakeMeta(j);
                 reason = j.StopReason;   // it may have changed (pause, then cancel) while the process was ending
                 if (reason == "remove") { CleanLater(j); return; }
-                if (startErr != null) { Finish(j, "failed", startErr, null); return; }
+                if (startErr != null || stuck != null) { Finish(j, "failed", startErr ?? stuck, null); return; }
                 if (exit != 0 && reason != null) { Stopped(j, reason); return; }
                 if (exit == 0)
                 {
                     if (st.Skipped) { Finish(j, "skipped", null, null); return; }
-                    if (mode == "subs" && final == null && !st.SideThere) { Finish(j, "failed", "This video has no subtitles in the languages you chose (" + (j.Options.S("SubLangs").Length > 0 ? j.Options.S("SubLangs") : "en.*") + ").", null); return; }
-                    if (mode == "thumb" && final == null && !st.SideThere) { Finish(j, "failed", "The site has no thumbnail for this video.", null); return; }
-                    if (side) { Finish(j, "done", null, final ?? j.Folder); return; }
-                    if (st.AlreadyHad && final != null && Collides(j, final, overwrite && !forced)) return;
+                    if (mode == "subs" && final == null) { Finish(j, "failed", "This video has no subtitles in the languages you chose (" + (j.Options.S("SubLangs").Length > 0 ? j.Options.S("SubLangs") : "en.*") + ").", null); return; }
+                    if (mode == "thumb" && final == null) { Finish(j, "failed", "The site has no thumbnail for this video.", null); return; }
                     if (note == null && st.NoJs) note = Tools.JsRuntimeMissing ? Tools.JsRuntimeHint : "YouTube held back some qualities. Update yt-dlp and the JavaScript runtime (Settings › Updates & tools).";
                     Finish(j, "done", null, final, note);
-                    if (st.AlreadyHad) j.Info = "Already there: " + Path.GetFileName(j.OutputFile);
+                    if (st.Had != null) j.Info = "Already there: " + Path.GetFileName(j.OutputFile);
                     else if (st.NoChapters && j.Options.B("SplitChapters")) j.Info = "No chapters to split  ·  " + j.Info;
                     return;
                 }
@@ -969,22 +984,124 @@ namespace SOURDOH
             else Finish(j, reason == "cancel" ? "cancelled" : "paused", null, null);
         }
 
-        // yt-dlp skips a download when a file with that name exists. If that file is another video (two uploads called "Intro") or the same
-        // video in another quality, download again under a slightly longer name instead of claiming it's done.
-        static bool Collides(DlJob j, string file, bool force)
+        // what SOURDOH puts behind a name that is taken: " [id]", " (720p)", " (2)"
+        static readonly Regex TagsRx = new Regex(@"^(?: \[[^\]]*\]| \([^)]*\))*$");
+        static string NoEnd(string file) { return file.Substring(0, file.Length - Path.GetExtension(file).Length); }
+
+        // the folder yt-dlp really finished in, from a path it told: it writes some names in its own way (slashes, a dot at the end)
+        static string Within(DlJob j, string file)
         {
-            if (force) { j.MustForce = true; Again(j, "Queued", "Replacing the existing file…", 0); return true; }
-            if (j.Renamed) return false;
-            HistoryItem h = History.FindFile(file);
-            if (h == null) return false;
-            string tag = null, mode = j.Options.S("Mode");
-            if (h.Key != j.Key) tag = " [%(id)s]";
-            else if (!string.IsNullOrEmpty(h.What) && h.What != Presets.Describe(j.Options)) tag = mode == "audio" ? " [%(format_id)s]" : " (%(height)sp)";
-            string t = tag == null ? null : DlArgs.TagTemplate(string.IsNullOrWhiteSpace(j.Template) ? Conf.Template : j.Template, tag);
-            if (t == null) return false;
-            j.Renamed = true; j.Template = t;
-            Again(j, "Queued", "“" + Path.GetFileName(file) + "” is another download — using a longer name…", 0);
-            return true;
+            string mark = "\\.sourdoh-tmp-" + j.Id + "\\out\\"; int i = file == null ? -1 : file.Replace('/', '\\').IndexOf(mark, StringComparison.OrdinalIgnoreCase);
+            return i < 0 ? null : file.Substring(0, i + mark.Length - 1).Replace('/', '\\');
+        }
+
+        // the same video with the same options, saved under this name earlier and still there; or null
+        static string Existing(DlJob j, string stem)
+        {
+            string what = Presets.Describe(j.Options), extra = Presets.Extras(j.Options);
+            bool section = extra.StartsWith("section ", StringComparison.Ordinal);
+            foreach (HistoryItem h in History.All)
+            {
+                if (string.IsNullOrEmpty(h.File) || h.Key != j.Key || !string.IsNullOrEmpty(h.What) && h.What != what || (h.Extra == null ? section : h.Extra != extra)) continue;   // up to 1.0.1 the extras weren't noted
+                string s = NoEnd(h.File);
+                if (j.Options.S("Mode") == "subs") s = Regex.Replace(s, @"\.[\w-]+$", "");   // the language
+                if (s.StartsWith(stem, StringComparison.OrdinalIgnoreCase) && TagsRx.IsMatch(s.Substring(stem.Length)) && File.Exists(h.File)) return h.File;
+            }
+            return null;
+        }
+
+        static readonly object PlaceLock = new object();   // two downloads that end together must not pick the same name
+
+        // Moves what yt-dlp finished to the user's folder and returns where the main file is now. A file that is already there stays, unless it is to be
+        // replaced: the new one then gets a longer name, and subtitles and the like keep the name of their video.
+        static string Place(DlJob j, RunState st, string final, bool side, StreamWriter log)
+        {
+            string from = Within(j, final) ?? j.OutDir;
+            if (final != null) final = final.Replace('/', '\\');
+            if (from == null || !Directory.Exists(from)) return final;
+            bool inside = final != null && final.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase);   // extra arguments may have sent it elsewhere
+            string result = inside ? null : final, tag = "", own = inside ? NoEnd(final) : null; bool over = Conf.S.H("Download").B("Overwrite");
+            lock (PlaceLock)
+            {
+                foreach (string f in Directory.GetFiles(from, "*", SearchOption.AllDirectories).OrderBy(x => string.Equals(x, final, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(x => x, StringComparer.OrdinalIgnoreCase).ToList())
+                {
+                    bool main = inside && string.Equals(f, final, StringComparison.OrdinalIgnoreCase), mine = own != null && f.StartsWith(own + ".", StringComparison.OrdinalIgnoreCase);
+                    string rel = f.Substring(from.Length + 1), end = mine ? f.Substring(own.Length) : Path.GetExtension(f);
+                    if (side && !mine) { Match m = Regex.Match(Path.GetFileName(f), @"\.[\w-]+\.\w+$"); if (m.Success && j.Options.S("Mode") == "subs") end = m.Value; }
+                    string stem = rel.Substring(0, rel.Length - end.Length), t = mine ? tag : "";
+                    int cut = stem.IndexOf('\\');
+                    if (!mine && !side && tag.Length > 0 && cut > 0) stem = stem.Substring(0, cut) + tag + stem.Substring(cut);   // the chapters of a video with a longer name
+                    string b = Path.Combine(j.Folder, stem), to = b + t + end;
+                    if (main && j.Replace != null && Path.GetExtension(j.Replace).Equals(end, StringComparison.OrdinalIgnoreCase) && j.Replace.StartsWith(b, StringComparison.OrdinalIgnoreCase) && TagsRx.IsMatch(NoEnd(j.Replace).Substring(Math.Min(b.Length, NoEnd(j.Replace).Length))))
+                    { to = j.Replace; tag = NoEnd(to).Substring(b.Length); over = true; }
+                    else if (side && j.Redo) over = true;
+                    Directory.CreateDirectory(Path.GetDirectoryName(to));
+                    string old = null;
+                    if (File.Exists(to) && !(over && (old = Away(j, to)) != null))
+                    {
+                        if (SameFile(f, to)) { U.TryDelete(f); if (main) { st.Had = to; result = to; } else if (side) { st.Had = to; result = to; } continue; }
+                        if (main || side) { t = Tag(j, st, to); if (main) tag = t; }
+                        to = b + t + end;
+                        for (int n = 2; File.Exists(to); n++) { to = b + t + " (" + n + ")" + end; if (main) tag = t + " (" + n + ")"; }
+                    }
+                    WriteLog(log, "→ " + to);
+                    try { Move(f, to); }
+                    catch { if (old != null && !File.Exists(to)) { try { Move(old, to); } catch (Exception ex) { Log.Write("The file that was there is now " + old + ": " + ex.Message, "error"); } } throw; }
+                    if (main || side && SideEnds.Contains(Path.GetExtension(to).ToLowerInvariant())) result = to;
+                }
+            }
+            return result;
+        }
+        static readonly string[] SideEnds = { ".jpg", ".png", ".webp", ".jpeg", ".srt", ".vtt", ".ass", ".lrc", ".ttml", ".json3" };
+
+        static void Move(string from, string to)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { File.Move(from, to); return; }
+                catch (IOException) { if (i == 20 || !File.Exists(from)) throw; }              // a virus scanner looks at it first
+                catch (UnauthorizedAccessException) { if (i == 20) throw; }
+                Thread.Sleep(250);
+            }
+        }
+
+        // makes room for a file that replaces this one; the old one goes with the temp folder. Null when a player has it open.
+        static string Away(DlJob j, string file)
+        {
+            string to = Path.Combine(j.TempDir, "old-" + Guid.NewGuid().ToString("N"));
+            try { File.SetAttributes(file, FileAttributes.Normal); File.Move(file, to); return to; }
+            catch (Exception ex) { Log.Write(file + " can't be replaced: " + ex.Message, "warn"); return null; }
+        }
+
+        static bool SameFile(string a, string b)
+        {
+            try
+            {
+                if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
+                using (FileStream x = File.OpenRead(a)) using (FileStream y = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    byte[] p = new byte[1 << 16], q = new byte[1 << 16];
+                    while (true)
+                    {
+                        int n = x.Read(p, 0, p.Length), m = 0;
+                        if (n == 0) return true;
+                        while (m < n) { int k = y.Read(q, m, n - m); if (k == 0) return false; m += k; }
+                        for (int i = 0; i < n; i++) if (p[i] != q[i]) return false;
+                    }
+                }
+            }
+            catch { return false; }
+        }
+
+        // what tells this download from the file that has its name
+        static string Tag(DlJob j, RunState st, string taken)
+        {
+            HistoryItem h = History.All.FirstOrDefault(x => string.Equals(x.File, taken, StringComparison.OrdinalIgnoreCase));
+            string mode = j.Options.S("Mode"), id = st.Id.Length == 0 ? "" : " [" + U.SafeFileName(st.Id) + "]";
+            if (h == null || h.Key != j.Key || mode == "subs" || mode == "thumb") return id;
+            string part = Presets.Section(j.Options);
+            if (part.Length > 0) return " [" + U.SafeFileName(part.Replace(':', '.')) + "]";
+            return mode == "audio" ? (st.Format.Length > 0 ? " [" + U.SafeFileName(st.Format) + "]" : id) : st.Height.Length > 0 ? " (" + st.Height + "p)" : id;
         }
 
         // Even loudness for a file yt-dlp left as it was because it already had the chosen format. Returns a warning, or null.
@@ -1015,28 +1132,6 @@ namespace SOURDOH
                 return null;
             }
             catch (Exception ex) { WriteLog(log, ex.Message); return "The loudness was left as it was: " + ex.Message; }
-        }
-
-        // the thumbnail / subtitle file a skip-download job produced (after conversion and the move out of the temp folder)
-        static string SideFile(DlJob j, RunState st, string mode)
-        {
-            if (st.SideName == null) return null;
-            try
-            {
-                string name = Path.GetFileName(st.SideName), dir = j.Folder;
-                foreach (string b in new[] { j.TempDir, j.Folder })
-                    if (st.SideName.StartsWith(b + "\\", StringComparison.OrdinalIgnoreCase)) { dir = Path.Combine(j.Folder, Path.GetDirectoryName(st.SideName.Substring(b.Length + 1))); break; }
-                string stem = mode == "thumb" ? Path.GetFileNameWithoutExtension(name) : Regex.Replace(name, @"\.[\w-]+\.\w+$", "");
-                string[] exts = mode == "thumb" ? new[] { ".jpg", ".png", ".webp", ".jpeg" } : new[] { ".srt", ".vtt", ".ass", ".lrc", ".ttml", ".json3" };
-                FileInfo best = null;
-                foreach (FileInfo fi in new DirectoryInfo(dir).EnumerateFiles())
-                {
-                    if (!fi.Name.StartsWith(stem, StringComparison.OrdinalIgnoreCase) || !exts.Contains(fi.Extension.ToLowerInvariant())) continue;
-                    if (best == null || fi.LastWriteTimeUtc > best.LastWriteTimeUtc) best = fi;
-                }
-                return best == null ? null : best.FullName;
-            }
-            catch { return null; }
         }
 
         static void OnLine(DlJob j, RunState st, string line, StreamWriter log, string metaFile)
@@ -1091,25 +1186,16 @@ namespace SOURDOH
             }
             WriteLog(log, line);
             j.AddLog(line);
+            if (!st.MetaRead && line.StartsWith("[download] ", StringComparison.Ordinal)) ReadMeta(j, st, metaFile);   // before the first bytes: it may be there already
             Match m = FormatsRx.Match(line);
             if (m.Success) { st.Streams = Math.Max(1, m.Groups[2].Value.Split('+').Length); return; }
             if (line.StartsWith("[download] Destination: ", StringComparison.Ordinal)) { lock (j.Dests) j.Dests.Add(line.Substring(24).Trim()); return; }
             if (line.Contains("has already been recorded in the archive")) { st.Skipped = true; return; }
-            Match had = HadRx.Match(line);
-            if (had.Success)
-            {
-                // a finished stream in the temp folder says the same when a download continues; that isn't the file the user wanted
-                if (had.Groups[1].Value.IndexOf(".sourdoh-tmp-", StringComparison.Ordinal) < 0) { st.AlreadyHad = true; lock (j.Sync) { j.NInfo = "Already downloaded"; j.Dirty = true; } }
-                return;
-            }
             string err = YtInfo.UsageError(line);
             if (err.StartsWith("ERROR:", StringComparison.Ordinal)) { st.LastError = err; return; }
             if (line.StartsWith("[ExtractAudio] Not converting audio", StringComparison.Ordinal)) { st.NotConverted = true; return; }
             if (line.StartsWith("[SplitChapters] Chapter information is unavailable", StringComparison.Ordinal) || line.StartsWith("[SplitChapters] There are no chapters", StringComparison.Ordinal)) { st.NoChapters = true; return; }
             if (line.StartsWith("WARNING:", StringComparison.Ordinal)) { if (line.IndexOf("supported JavaScript runtime", StringComparison.OrdinalIgnoreCase) >= 0) st.NoJs = true; return; }
-            Match side = SideRx.Match(line);
-            if (side.Success) { st.SideName = side.Groups[1].Value.Trim().Trim('"'); }
-            else if (line.StartsWith("[info] Video ", StringComparison.Ordinal) && line.EndsWith(" is already present", StringComparison.Ordinal)) st.SideThere = true;
             if (line.StartsWith("[youtube]", StringComparison.Ordinal) || line.StartsWith("[info]", StringComparison.Ordinal) || line.StartsWith("[generic]", StringComparison.Ordinal))
             {
                 string msg = line.Contains("Extracting URL") ? "Reading the page…" : line.Contains("JS challenge") ? "Solving YouTube's player challenge…" : line.Contains("Downloading") && line.Contains("thumbnail") ? "Fetching the thumbnail…" : null;
@@ -1148,6 +1234,10 @@ namespace SOURDOH
                 Hash h = Json.Parse(first) as Hash;
                 if (h == null) return;
                 st.MetaRead = true;
+                st.Id = h.S("id"); st.Format = h.S("format_id"); st.Height = h.D("height") > 0 ? U.F(h.D("height"), "0") : "";
+                string name = h.S("filename").Replace('/', '\\'), end = "." + h.S("ext"), o = Within(j, name);
+                if (o != null) { name = name.Substring(o.Length + 1); st.Stem = Path.Combine(j.Folder, name.EndsWith(end, StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - end.Length) : name); }
+                if (!st.Fresh && st.Stem != null && (st.Had = Existing(j, st.Stem)) != null) lock (j.Sync) { j.NInfo = "Already downloaded"; j.Dirty = true; if (j.Proc != null) j.Proc.Kill(); }
                 j.TotalApprox = h.D("filesize_approx");
                 j.IsLive = h.B("is_live");
                 if (h.D("duration") > 0) j.Duration = h.D("duration");
@@ -1189,7 +1279,7 @@ namespace SOURDOH
         static void Finish(DlJob j, string status, string error, string file, string warning = null)
         {
             lock (j.Sync) { j.Proc = null; j.NSpeedVal = 0; }
-            j.StopReason = null; j.Held = false; if (status != "paused") { j.Redo = false; j.MustForce = false; }
+            j.StopReason = null; j.Held = false; if (status != "paused") { j.Redo = false; j.Replace = null; }
             j.Status = status; j.Error = error ?? warning ?? "";
             j.SpeedText = ""; j.EtaText = ""; j.Indeterminate = false; j.SpeedVal = 0;
             if (status == "done")
@@ -1201,7 +1291,7 @@ namespace SOURDOH
                 j.SizeText = size > 0 ? U.FormatBytes(size) : j.SizeText;
                 j.StatusText = warning != null ? "Done (with warning)" : "Done";
                 j.Info = File.Exists(j.OutputFile) ? Path.GetFileName(j.OutputFile) : (j.Options.S("Mode") == "thumb" ? "Thumbnail saved" : j.Options.S("Mode") == "subs" ? "Subtitles saved" : "");
-                History.Add(new HistoryItem { Title = j.DisplayTitle, Url = j.Url, File = j.OutputFile, Channel = j.Channel, ThumbUrl = ThumbCache.BestUrl(j.VideoId, j.ThumbUrl, false), Preset = j.PresetName ?? Presets.Describe(j.Options), What = Presets.Describe(j.Options), Size = size, Duration = j.Duration, Date = DateTime.Now });
+                History.Add(new HistoryItem { Title = j.DisplayTitle, Url = j.Url, File = j.OutputFile, Channel = j.Channel, ThumbUrl = ThumbCache.BestUrl(j.VideoId, j.ThumbUrl, false), Preset = j.PresetName ?? Presets.Describe(j.Options), What = Presets.Describe(j.Options), Extra = Presets.Extras(j.Options), Size = size, Duration = j.Duration, Date = DateTime.Now });
                 string after = j.Options.S("AfterDownload");
                 if (after.Length > 0 && after != "none" && File.Exists(j.OutputFile)) Converter.EnqueueAfterDownload(j.OutputFile, after, j.Options.B("DeleteAfterConvert"));
             }
@@ -1253,7 +1343,7 @@ namespace SOURDOH
             List<string> folders = Jobs.Select(j => j.Folder).Concat(new[] { Conf.S.H("Download").S("Folder") }).Where(f => !string.IsNullOrEmpty(f) && f[0] != '\\').Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList();
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                foreach (string d in new[] { "jobs", "info" })
+                foreach (string d in new[] { "jobs", "info", "notify" })
                 {
                     try { string p = Path.Combine(AppPaths.Temp, d); if (Directory.Exists(p)) foreach (string f in Directory.GetFiles(p)) if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-2)) U.TryDelete(f); } catch { }
                 }

@@ -16,8 +16,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Suraj.az")]
 [assembly: AssemblyCopyright("SOURDOH by Suraj.az")]
 [assembly: AssemblyDescription("SOURDOH - video downloader and media converter (yt-dlp + FFmpeg front-end)")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyFileVersion("1.0.2.0")]
 // csc doesn't write this by itself, and without it .NET treats the program like one from 2010: TLS 1.0, no long paths, no per-monitor scaling
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
@@ -135,7 +135,7 @@ namespace SOURDOH
         static uint _taskbarCreated;
         static string _balloonAction, _balloonArg;
         static string _lastClip; static DateTime _selfCopyUntil = DateTime.MinValue;
-        static bool _started, _onBattery, _pausedByBattery;
+        static bool _started, _onBattery;
         static readonly List<DateTime> _uiErrors = new List<DateTime>();
         static readonly NoticeGroup _dlGroup = new NoticeGroup("download"), _cvGroup = new NoticeGroup("conversion");
         static DispatcherTimer _groupTimer;
@@ -181,6 +181,7 @@ namespace SOURDOH
             History.Load();
             Downloads.Init();
             Converter.Init();
+            Converter.Load(Conf.S.H("General").B("ResumeOnStart"));
             CreateHelper();
             Bridge.AskTrust = AskTrustExtension;
             Bridge.HoldReason = () => Downloads.HoldReason;
@@ -193,6 +194,8 @@ namespace SOURDOH
             Updates.Changed += () => { if (Main != null) Main.UpdateAboutPage(); };
             Downloads.Finished += OnDownloadFinished;
             Downloads.Changed += UpdateTray;
+            Downloads.Changed += UpdateAwake;
+            Converter.Changed += UpdateAwake;
             Converter.Finished += OnConvertFinished;
             _onBattery = Native.OnBattery();
             SystemEvents.PowerModeChanged += (s, e) => UiThread.Post(() => OnPower(e.Mode));
@@ -208,6 +211,10 @@ namespace SOURDOH
                 Downloads.Pump();
                 Updates.Started();
                 AutoUpdateCheck();
+                // SOURDOH can stay in the tray for weeks, and an old yt-dlp is the main reason downloads fail: look every hour whether today's check is done
+                DispatcherTimer daily = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+                daily.Tick += (s, e) => { if (!_exiting) AutoUpdateCheck(); };
+                daily.Start();
                 if (hidden) Native.TrimMemory();
             }), DispatcherPriority.Background);
             App.Run();
@@ -235,6 +242,17 @@ namespace SOURDOH
             if (Main != null && Main.W.IsVisible) Main.Toast(msg, 9000); else Notify("SOURDOH", msg, true, null, null, false);
         }
 
+        // Windows counts only mouse and keyboard as use: without this, a long night of downloads or a big conversion stops when the PC goes to sleep
+        static bool _awake;
+        internal static bool WantAwake { get { return !_exiting && Conf.S.H("General").B("KeepAwake") && (Downloads.Count("running") > 0 || Converter.Items.Any(i => i.Status == "running" && !i.Suspended)); } }
+        internal static void UpdateAwake()
+        {
+            bool want = WantAwake;
+            if (want == _awake) return;
+            _awake = want;
+            Native.KeepAwake(want);   // counts for the thread it's called on: always this one
+        }
+
         static void OnPower(PowerModes mode)
         {
             if (_exiting) return;
@@ -242,12 +260,7 @@ namespace SOURDOH
             bool bat = Native.OnBattery();
             if (bat == _onBattery) return;   // Windows also reports every change of the charge
             _onBattery = bat;
-            if (bat)
-            {
-                if (Conf.S.H("Performance").B("PauseOnBattery") && !Downloads.QueuePaused) { Downloads.SetPaused(true); _pausedByBattery = true; }
-            }
-            else if (_pausedByBattery) { _pausedByBattery = false; if (Downloads.QueuePaused) Downloads.SetPaused(false); }
-            else Downloads.Recheck();
+            Downloads.Recheck(); UpdateTray();   // with "Pause downloads on battery" they wait, and only those go on that ran before
         }
 
         // ---------------------------------------------------------------- window
@@ -341,7 +354,7 @@ namespace SOURDOH
                     continue;
                 }
                 if (File.Exists(a)) files.Add(Path.GetFullPath(a));
-                else if (Directory.Exists(a)) { try { files.AddRange(Directory.GetFiles(a, "*", SearchOption.AllDirectories).Where(MainUi.IsMedia).Take(2000)); } catch (Exception ex) { Log.Write("Reading " + a + ": " + ex.Message, "warn"); } }
+                else if (Directory.Exists(a)) files.Add(Path.GetFullPath(a));   // searched in the background, see AddConvertPaths
             }
         }
 
@@ -719,7 +732,7 @@ namespace SOURDOH
             if (!force && busy > 0 && Conf.S.H("General").B("ConfirmExit"))
             {
                 ShowMain(null);
-                string ans = Main.Ask("Exit SOURDOH?", busy + " task" + U.S(busy) + " still running. Downloads pause and continue next time; running conversions are cancelled.", new[] { "Exit", "Keep running" });
+                string ans = Main.Ask("Exit SOURDOH?", busy + " task" + U.S(busy) + " still running. Downloads pause and continue next time; running conversions stop, and their files stay in the list.", new[] { "Exit", "Keep running" });
                 if (ans != "Exit") return;
             }
             _exiting = true;

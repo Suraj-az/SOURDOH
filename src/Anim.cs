@@ -251,6 +251,19 @@ namespace SOURDOH
         }
 
         // yt-dlp's Windows-safe replacements (full-width look-alikes)
+        // the number belongs to the file, not to a folder before it: "%(uploader)s/%(title)s" → "%(uploader)s/01 - %(title)s"
+        public static string Numbered(string template, string number)
+        {
+            int at = 0, depth = 0;
+            for (int i = 0; i < template.Length; i++)
+            {
+                char c = template[i];
+                if (c == '(' && i > 0 && (template[i - 1] == '%' || depth > 0)) depth++; else if (c == ')' && depth > 0) depth--;
+                else if (depth == 0 && (c == '/' || c == '\\')) at = i + 1;
+            }
+            return template.Substring(0, at) + number + template.Substring(at);
+        }
+
         public static string Sanitize(string s)
         {
             if (s == null) return "";

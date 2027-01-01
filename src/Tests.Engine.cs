@@ -133,7 +133,12 @@ namespace SOURDOH
             Check("even loudness is for audio downloads only", DlArgs.Loudness(v) == null);
             string deep = @"C:\" + new string('d', 180), t1 = DlArgs.FitTemplate(Conf.DefaultTemplate, @"C:\Users\someone\Downloads"), t2 = DlArgs.FitTemplate("%(title)s.%(ext)s", deep), t3 = DlArgs.FitTemplate("%(title)s [%(id)s].%(ext)s", @"C:\x");
             Check("long titles are cut to fit deep folders", t1 == Conf.DefaultTemplate && t2 == "%(title).24s.%(ext)s" && t3.StartsWith("%(title).1") && t3.EndsWith("s [%(id)s].%(ext)s"), t2 + "  " + t3);
-            Check("tagged names", DlArgs.TagTemplate("%(title).150B.%(ext)s", " [%(id)s]") == "%(title).150B [%(id)s].%(ext)s" && DlArgs.TagTemplate("x", " y") == null);
+            Hash cap = Conf.DefaultOptions(); cap["MaxFps"] = "30"; List<string> cp = ArgsFor(cap);
+            Check("a frame rate limit doesn't cost resolution", After(cp, "-f") == "bv*[fps<=?30]+ba/b[fps<=?30]/bv*+ba/b" && !After(cp, "-S").Contains("fps"), After(cp, "-f") + " " + After(cp, "-S"));
+            Check("yt-dlp never works in the user's folder", plain[plain.IndexOf("-P") + 1].StartsWith(@"C:\x\.sourdoh-tmp-") && plain[plain.IndexOf("-P") + 1].EndsWith(@"\out"));
+            Check("$ and % in folder names", DlArgs.PathArg(@"C:\A$$AP 100% it's $$ x") == @"C:\A$$$$AP 100%% it's $$ x" && DlArgs.PathArg(@"C:\'a$' $b") == @"C:\'a$' $$b", DlArgs.PathArg(@"C:\A$$AP 100% it's $$ x"));
+            Check("playlist numbers go to the file, not to its folder", Naming.Numbered("%(uploader)s/%(title)s.%(ext)s", "01 - ") == "%(uploader)s/01 - %(title)s.%(ext)s" && Naming.Numbered("%(a/b)s.%(ext)s", "01 - ") == "01 - %(a/b)s.%(ext)s");
+            Conf.S.H("Download")["Template"] = "%(uploader)s/%(title)s"; Check("a file name without an ending gets one", Conf.Template == "%(uploader)s/%(title)s.%(ext)s"); Conf.S.H("Download")["Template"] = "";
 
             Hash d = Conf.S.H("Download"); string home = @"D:\Videos";
             d["SiteFolders"] = true;
@@ -163,7 +168,7 @@ namespace SOURDOH
             string deno = Tools.Deno, node = Tools.Node, bun = Tools.Bun, ver = Tools.YtDlpVersion;
             Tools.Deno = Tools.Bun = null; Tools.Node = @"C:\none\node.exe"; Tools.YtDlpVersion = "2025.06.30";
             bool omitted = Tools.JsRuntimeArgs().Count == 0; Tools.YtDlpVersion = "2026.12.12";
-            Check("the JavaScript option is only given to versions that know it", omitted && Tools.JsRuntimeArgs().LastOrDefault() == @"node:C:\none\node.exe");
+            Check("the JavaScript option is only given to versions that know it", omitted && Tools.JsRuntimeArgs().LastOrDefault() == (Tools.OnPath("node.exe") ? "node" : @"node:C:\none\node.exe"), string.Join(" ", Tools.JsRuntimeArgs()));
             Tools.Node = null;
             Check("a missing JavaScript runtime is explained", Tools.JsRuntimeMissing && f("ERROR: [youtube] abc: Requested format is not available").Contains("JavaScript runtime"));
             Tools.Deno = deno; Tools.Node = node; Tools.Bun = bun; Tools.YtDlpVersion = ver;
@@ -185,6 +190,15 @@ namespace SOURDOH
             Check("a missing file uses the previous copy", JsonStore.Read(p).Count == 3);
             JsonStore.Forget(p);
             Check("nothing saved yet", JsonStore.Read(p).Count == 0);
+            // another program has the file open at the start
+            JsonStore.Write(p, one); JsonStore.Patience = 300; bool threw = false, kept = false;
+            using (new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.None)) { try { JsonStore.Read(p); } catch (IOException) { threw = true; } }
+            try { JsonStore.Write(p, "[]"); } catch (IOException) { kept = true; }
+            Check("a list that couldn't be read is never overwritten", threw && kept && JsonStore.Unread(p) && File.ReadAllText(p) == one && JsonStore.Read(p).Count == 3 && !JsonStore.Unread(p));
+            FileStream hold = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.None); JsonStore.Patience = 3000;
+            ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(400); hold.Dispose(); });
+            Check("a file that is locked for a moment is read a little later", JsonStore.Read(p).Count == 3);
+            File.Delete(p); JsonStore.Forget(p);
             History.Items.Clear();
             History.Add(new HistoryItem { Title = "x", Url = "https://e.com/1", File = @"C:\a", Date = DateTime.Now }); History.Save(); History.Save();
             History.Clear();
@@ -234,35 +248,37 @@ static class P {
   static int Main(string[] a) {
     Console.OutputEncoding = new UTF8Encoding(false);
     if (a.Length > 0 && a[0] == ""--version"") { Console.WriteLine(""2026.12.12""); return 0; }
-    string url = a[a.Length - 1], home = """", temp = """", tpl = """", meta = """", done = """", rate = """"; bool force = false, audio = false;
+    string url = a[a.Length - 1], home = """", temp = """", tpl = """", meta = """", done = """", rate = """", what = """"; bool audio = false, subs = false;
     for (int i = 0; i < a.Length - 1; i++) {
       if (a[i] == ""-P"") { if (a[i + 1].StartsWith(""temp:"")) temp = a[i + 1].Substring(5); else if (a[i + 1].IndexOf(':') < 2) home = a[i + 1]; }
       if (a[i] == ""-o"" && !a[i + 1].StartsWith(""chapter:"")) tpl = a[i + 1];
       if (a[i] == ""--print-to-file"") { if (a[i + 1].StartsWith(""video:"")) meta = a[i + 2]; else done = a[i + 2]; }
       if (a[i] == ""-r"") rate = a[i + 1];
-      if (a[i] == ""--force-overwrites"") force = true;
-      if (a[i] == ""-x"") audio = true;
+      if (a[i] == ""--download-sections"" || a[i] == ""-S"" && a[i + 1].Contains(""res:"")) what += "" "" + a[i + 1];
+            if (a[i] == ""-x"") audio = true;
+      if (a[i] == ""--write-subs"") subs = true;
     }
     Uri u = new Uri(url); string[] s = Uri.UnescapeDataString(u.AbsolutePath).Trim('/').Split('/'); string act = s[0], title = s[1], id = s.Length > 2 ? s[2] : title;
     string log = Environment.GetEnvironmentVariable(""FAKE_YTDLP"");
-    using (FileStream fs = new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { byte[] b = Encoding.UTF8.GetBytes(title + ""|"" + rate + ""|"" + (Directory.GetFiles(temp).Length > 0 ? ""cont"" : ""new"") + ""\n""); fs.Write(b, 0, b.Length); }
+    using (Mutex one = new Mutex(false, ""FakeYtdlp"")) { one.WaitOne(); using (FileStream fs = new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) { byte[] b = Encoding.UTF8.GetBytes(title + ""|"" + rate + ""|"" + (Directory.GetFiles(temp).Length > 0 ? ""cont"" : ""new"") + ""\n""); fs.Write(b, 0, b.Length); } one.ReleaseMutex(); }
     int n = 0; string cnt = log + ""."" + id; try { n = int.Parse(File.ReadAllText(cnt)); } catch { } File.WriteAllText(cnt, (n + 1).ToString());
     if (act == ""usage"") { Console.WriteLine(""\nyt-dlp.exe: error: no such option: --js-runtimes""); return 2; }
     if (act == ""gone"") { Console.WriteLine(""ERROR: [x] 1: Private video""); return 1; }
     if (act == ""flaky"" && n < 1) { Console.WriteLine(""ERROR: unable to download video data: HTTP Error 403: Forbidden""); return 1; }
     if (act == ""offline"" && n < 1) { Console.WriteLine(""ERROR: [x] 1: Unable to download webpage: Failed to resolve 'x' ([Errno 11001] getaddrinfo failed)""); return 1; }
     if (act == ""full"" && n < 1) { Console.WriteLine(""ERROR: unable to write data: [Errno 28] No space left on device""); return 1; }
-    File.WriteAllText(meta, ""{\""title\"":\"""" + title + ""\"",\""channel\"":\""Chan\"",\""filesize_approx\"":1000}\n"", new UTF8Encoding(false));
+    string name = Regex.Replace(tpl, @""%\(title\)\.\d+[Bs]"", title).Replace(""%(id)s"", id).Replace(""%(ext)s"", audio ? ""mp3"" : ""mp4""), name0 = name.Substring(0, name.Length - 4);
+    File.WriteAllText(meta, ""{\""title\"":\"""" + title + ""\"",\""channel\"":\""Chan\"",\""filesize_approx\"":1000,\""id\"":\"""" + id + ""\"",\""format_id\"":\""18\"",\""height\"":720,\""ext\"":\""webm\"",\""filename\"":\"""" + Path.Combine(home, name0 + "".webm"").Replace(""\\"", ""\\\\"") + ""\""}\n"", new UTF8Encoding(false));
     if (act == ""nosubs"") { Console.WriteLine(""[info] There are no subtitles for the requested languages""); return 0; }
-    string name = Regex.Replace(tpl, @""%\(title\)\.\d+[Bs]"", title).Replace(""%(id)s"", id).Replace(""%(height)s"", ""720"").Replace(""%(ext)s"", audio ? ""mp3"" : ""mp4"");
     string file = Path.Combine(home, name);
-    if (File.Exists(file) && !force) Console.WriteLine(""[download] "" + file + "" has already been downloaded"");
+    if (File.Exists(file)) Console.WriteLine(""[download] "" + file + "" has already been downloaded"");
     else {
-      string part = Path.Combine(temp, name + "".part""); File.AppendAllText(part, ""x"");
+      string part = Path.Combine(temp, name + "".part""); Directory.CreateDirectory(Path.GetDirectoryName(part)); File.AppendAllText(part, ""x"");
       Console.WriteLine(""[download] Destination: "" + Path.Combine(temp, name));
       int steps = act == ""slow"" ? 400 : 2;
       for (int i = 1; i <= steps; i++) { Console.WriteLine(""SOURDOH|downloading|"" + (i * 1000 / steps) + ""|1000|NA|500|1|NA|NA|h264|aac""); if (act == ""slow"") Thread.Sleep(50); }
-      File.Delete(file); File.WriteAllText(file, id); File.Delete(part);
+      Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllText(file, id + what); File.Delete(part);
+      if (subs) File.WriteAllText(file.Substring(0, file.Length - 4) + "".en.srt"", id);
     }
     File.AppendAllText(done, ""\"""" + file.Replace(""\\"", ""\\\\"") + ""\""\n"", new UTF8Encoding(false));
     return 0;
@@ -460,6 +476,35 @@ static class P {
             DlJob g = wait(Fake("ok/Intro/id1", f));
             Check("overwrite replaces the file", g.IsDone && File.ReadAllText(g.OutputFile) == "id1");
             Conf.S.H("Download")["Overwrite"] = false;
+
+            // whatever is there stays as it is, also what SOURDOH didn't save
+            string q = Path.Combine(dir, "mine"); Directory.CreateDirectory(q); string own = Path.Combine(q, "Clip.mp3"); File.WriteAllText(own, "the user's own");
+            Hash mp3 = Conf.DefaultOptions(); mp3["Mode"] = "audio"; File.WriteAllText(Path.Combine(q, "Clip.webm"), "the video");
+            DlJob h = wait(Fake("ok/Clip/c1", q, true, mp3));
+            Check("a file of the user's with that name is never touched", h.IsDone && h.OutputFile.EndsWith("Clip [c1].mp3") && File.ReadAllText(own) == "the user's own" && File.ReadAllText(Path.Combine(q, "Clip.webm")) == "the video", h.OutputFile);
+            Downloads.ClearFinished(); h = wait(Fake("ok/Clip/c1", q, true, mp3));
+            Check("a file with a longer name is recognised too", h.IsDone && h.Info.StartsWith("Already there") && h.OutputFile.EndsWith("Clip [c1].mp3"), h.Info);
+            File.WriteAllText(h.OutputFile, "old"); Downloads.Retry(h); wait(h);
+            Check("“download again” replaces its own file, not the other one", h.OutputFile.EndsWith("Clip [c1].mp3") && File.ReadAllText(h.OutputFile) == "c1" && File.ReadAllText(own) == "the user's own" && Directory.GetFiles(q).Length == 3, h.OutputFile);
+            File.WriteAllText(h.OutputFile, "playing");
+            using (new FileStream(h.OutputFile, FileMode.Open, FileAccess.Read, FileShare.Read)) { Downloads.Retry(h); wait(h); }
+            Check("a file that is being played isn't lost, the new one goes beside it", h.IsDone && File.Exists(h.OutputFile) && Directory.GetFiles(q).Length == 4, h.OutputFile + " " + h.Error);
+
+            Conf.S.H("Download")["Concurrent"] = 4; q = Path.Combine(dir, "together");
+            List<DlJob> four = Enumerable.Range(1, 4).Select(i => Fake("slow/Intro/t" + i, q)).ToList(); PumpUntil(() => four.All(x => x.Finishedish), 45000);
+            Check("four videos with one title at the same time: four files", four.All(x => x.IsDone && File.Exists(x.OutputFile) && File.ReadAllText(x.OutputFile) == x.Url.Substring(x.Url.LastIndexOf('/') + 1)) && Directory.GetFiles(q).Length == 4, string.Join(", ", Directory.GetFiles(q).Select(Path.GetFileName)));
+            Conf.S.H("Download")["Concurrent"] = 1;
+
+            Hash s1 = Conf.DefaultOptions(), s2 = Conf.DefaultOptions(); s1["SectionEnd"] = "1:00"; s2["SectionStart"] = "2:00"; s2["SectionEnd"] = "3:00"; q = Path.Combine(dir, "parts");
+            a = wait(Fake("ok/Part/p1", q, true, s1)); b = wait(Fake("ok/Part/p1", q, true, s2)); Downloads.ClearFinished(); c = wait(Fake("ok/Part/p1", q, true, s2));
+            Check("two parts of one video are two files", a.OutputFile.EndsWith("Part.mp4") && b.OutputFile.EndsWith("Part [2.00-3.00].mp4") && c.Info.StartsWith("Already there") && c.OutputFile == b.OutputFile, b.OutputFile + " / " + c.Info);
+
+            Hash sub = Conf.DefaultOptions(); sub["WriteSubs"] = true; q = Path.Combine(dir, "subs");
+            a = wait(Fake("ok/Film/f1", q, true, sub)); b = wait(Fake("ok/Film/f2", q, true, sub));
+            Check("subtitles keep the name of their video", File.Exists(Path.Combine(q, "Film.en.srt")) && File.Exists(Path.Combine(q, "Film [f2].mp4")) && File.ReadAllText(Path.Combine(q, "Film [f2].en.srt")) == "f2", string.Join(", ", Directory.GetFiles(q).Select(Path.GetFileName)));
+            a = wait(Fake("ok/Chan/x1", q)); a = wait(Downloads.Add("https://fake.test/ok/Sub/x2", Conf.DefaultOptions(), "test", null, q, "deep/%(title).150B.%(ext)s", true));
+            Check("folders in the file name are made", a.OutputFile == Path.Combine(q, "deep", "Sub.mp4") && File.Exists(a.OutputFile), a.OutputFile);
+            Check("no temporary folders are left", Directory.GetDirectories(dir, ".sourdoh-tmp-*", SearchOption.AllDirectories).Length == 0);
             ClearQueue(); Tools.Ffmpeg = ff;
         }
 
@@ -598,6 +643,13 @@ static class P {
                 Check("even loudness while converting", c.IsDone && c.Error.Length == 0 && Loud(c.OutputFile) > Loud(web) + 10, say(c) + " · " + U.F(Loud(web), "0.0") + " → " + U.F(Loud(c.OutputFile), "0.0") + " LUFS");
                 Check("even loudness when only the container would change", e.IsDone && e.Error.Length == 0 && Loud(e.OutputFile) > Loud(web) + 10, say(e) + " · " + U.F(Loud(e.OutputFile), "0.0") + " LUFS");
                 Check("splitting a video without chapters", d.IsDone && d.Info.StartsWith("No chapters"), say(d));
+                string had = a.OutputFile; long len = new FileInfo(had).Length; File.WriteAllText(Path.ChangeExtension(had, ".jpg"), "mine"); File.WriteAllText(Path.ChangeExtension(had, ".webm"), "mine");
+                DlJob again = Downloads.Add(s.Url + "clip.webm", mp3, "mp3 of it", null, Path.GetDirectoryName(had), null, true); PumpUntil(() => again.Finishedish, 60000);
+                Check("the MP3 of a video that is there already: the video stays", again.IsDone && again.OutputFile.EndsWith(".mp3") && File.Exists(again.OutputFile) && File.Exists(had) && new FileInfo(had).Length == len && File.ReadAllText(Path.ChangeExtension(had, ".jpg")) == "mine" && File.ReadAllText(Path.ChangeExtension(had, ".webm")) == "mine", say(again) + " · " + string.Join(", ", Directory.GetFiles(Path.GetDirectoryName(had)).Select(Path.GetFileName)));
+                DlJob twice = Downloads.Add(s.Url + "clip.webm?x=1", mp3, "same name", null, Path.GetDirectoryName(had), null, true); PumpUntil(() => twice.Finishedish, 60000);
+                Check("another song with the same name gets its own file", twice.IsDone && twice.OutputFile != again.OutputFile && File.Exists(again.OutputFile) && File.Exists(twice.OutputFile), say(twice));
+                Downloads.ClearFinished(); DlJob same = Downloads.Add(s.Url + "clip.webm", mp3, "again", null, Path.GetDirectoryName(had), null, true); PumpUntil(() => same.Finishedish, 60000);
+                Check("yt-dlp stops when the file is there already", same.IsDone && same.Info.StartsWith("Already there") && same.OutputFile == again.OutputFile, say(same));
                 Check("a missing page fails with a reason", g.Status == "failed" && g.Error.Contains("404"), say(g));
                 Check("no temporary folders or job files left", Directory.GetDirectories(dl, ".sourdoh-tmp-*", SearchOption.AllDirectories).Length <= 1 && Directory.GetFiles(Path.Combine(AppPaths.Temp, "jobs")).Length == 0);
                 string err; MediaInfo mi = null; string er2 = null;
@@ -613,7 +665,7 @@ static class P {
                 string info = Path.Combine(src, "i.info.json");
                 File.WriteAllText(info, Json.Write(new Hash { { "id", "x1" }, { "title", "Two parts" }, { "ext", "webm" }, { "url", s.Url + "clip.webm" }, { "extractor", "generic" }, { "extractor_key", "Generic" }, { "webpage_url", s.Url + "clip.webm" }, { "duration", 8 },
                     { "chapters", new List<object> { new Hash { { "start_time", 0 }, { "end_time", 4 }, { "title", "One" } }, new Hash { { "start_time", 4 }, { "end_time", 8 }, { "title", "Two" } } } } }));
-                List<string> args = DlArgs.Build(new DlJob { Url = "x", Options = so, Folder = sd }, Path.Combine(src, "m.txt"), Path.Combine(src, "d.txt"));
+                DlJob cj = new DlJob { Url = "x", Options = so, Folder = sd }; sd = cj.OutDir; List<string> args = DlArgs.Build(cj, Path.Combine(src, "m.txt"), Path.Combine(src, "d.txt"));
                 args.RemoveRange(args.Count - 2, 2); args.Add("--load-info-json"); args.Add(info);
                 RunResult r = OnWorker(() => ChildProc.Run(Tools.YtDlp, args, 60000, null, null, Tools.ChildEnv()), 60000);
                 string[] parts = Directory.GetFiles(sd, "*", SearchOption.AllDirectories).Select(x => x.Substring(sd.Length + 1)).OrderBy(x => x).ToArray();
@@ -625,12 +677,12 @@ static class P {
                 File.WriteAllText(info, Json.Write(new Hash { { "id", "x2" }, { "title", "Kept" }, { "ext", "webm" }, { "url", s.Url + "clip.webm" }, { "extractor", "generic" }, { "extractor_key", "Generic" }, { "webpage_url", s.Url + "clip.webm" }, { "duration", 8 },
                     { "thumbnails", new List<object> { new Hash { { "id", "0" }, { "url", s.Url + "cover.jpg" } } } }, { "subtitles", new Hash { { "en", new List<object> { new Hash { { "ext", "srt" }, { "url", s.Url + "en.srt" } } } } } } }));
                 Hash emb = Conf.DefaultOptions(); emb["Container"] = "mkv"; emb["EmbedThumb"] = true; emb["EmbedSubs"] = true; emb["WriteSubs"] = false;
-                args = DlArgs.Build(new DlJob { Url = "x", Options = emb, Folder = keep }, Path.Combine(src, "m.txt"), Path.Combine(src, "d.txt"));
+                DlJob ej = new DlJob { Url = "x", Options = emb, Folder = keep }; args = DlArgs.Build(ej, Path.Combine(src, "m.txt"), Path.Combine(src, "d.txt"));
                 args.RemoveRange(args.Count - 2, 2); args.Add("--load-info-json"); args.Add(info);
                 r = OnWorker(() => ChildProc.Run(Tools.YtDlp, args, 60000, null, null, Tools.ChildEnv()), 60000);
-                string got = OnWorker(() => ChildProc.Run(Tools.Ffprobe, new[] { "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", Path.Combine(keep, "Kept.mkv") }, 20000).StdOut, 30000);
+                string got = OnWorker(() => ChildProc.Run(Tools.Ffprobe, new[] { "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", Path.Combine(ej.OutDir, "Kept.mkv") }, 20000).StdOut, 30000);
                 Check("a picture and subtitles saved earlier survive embedding", r.ExitCode == 0 && new[] { "Kept.jpg", "Kept.en.srt" }.All(f => File.Exists(Path.Combine(keep, f)) && File.ReadAllText(Path.Combine(keep, f)) == "mine") && got.Contains("mjpeg") && got.Contains("subrip"),
-                      string.Join(", ", Directory.GetFiles(keep).Select(Path.GetFileName)) + " · " + got.Replace("\r\n", " ") + " · " + U.Trunc(r.StdErr, 300));
+                      string.Join(", ", Directory.GetFiles(keep, "*", SearchOption.AllDirectories).Select(Path.GetFileName)) + " · " + got.Replace("\r\n", " ") + " · " + U.Trunc(r.StdErr, 300));
             }
         }
 

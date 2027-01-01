@@ -450,6 +450,24 @@ namespace SOURDOH
             Check("action endpoint", r.Contains("\"ok\": true") && !Downloads.QueuePaused, First(r));
             Downloads.SetPaused(true);
             foreach (DlJob j in Downloads.Jobs.ToList()) Downloads.Remove(j);
+            // a long list: what runs is always told, however far down it is
+            Downloads.TestNoStart = true;
+            for (int i = 0; i < 40; i++) Downloads.Add("https://example.com/v" + i, Presets.Get("mp4").Options, "x", null, null, null, false);
+            DlJob deep = Downloads.Jobs[36]; deep.Status = "running"; deep.Title = "Deep down";
+            r = OnWorker(() => Http(port, "GET", "/api/jobs", null, "Origin: chrome-extension://abcdefghijklmnop"), 20000);
+            Check("a running download far down the list is told", r.Contains("Deep down"), First(r));
+            deep.Status = "queued"; foreach (DlJob j in Downloads.Jobs.ToList()) Downloads.Remove(j);
+            Downloads.TestNoStart = false;
+            // closing: the queue is saved already, so the extension must not hear "added"
+            Ipc.Closing = true;
+            try { r = OnWorker(() => { try { return Http(port, "POST", "/api/download", "{\"url\":\"https://youtu.be/jNQXAC9IVRw\"}", "Origin: chrome-extension://abcdefghijklmnop"); } catch (IOException) { return ""; } }, 20000); }
+            finally { Ipc.Closing = false; }
+            Check("while closing, a download isn't answered as added", string.IsNullOrEmpty(r) && Downloads.Jobs.Count == 0, First(r));
+            using (System.Net.Sockets.TcpClient tc = new System.Net.Sockets.TcpClient("127.0.0.1", port))
+            {
+                int pid = Bridge.ClientPid(((System.Net.IPEndPoint)tc.Client.LocalEndPoint).Port, port);
+                Check("the bridge knows which program is calling", pid == Process.GetCurrentProcess().Id, pid + "");
+            }
             Bridge.Stop();
         }
 

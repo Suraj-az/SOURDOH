@@ -130,7 +130,7 @@ namespace SOURDOH
             S("downloads", "Starting", "Download.Concurrent", "count", "\uE8FD", "Downloads at the same time", "The others wait in the queue.", () => { if (cmbParallel != null) Cb.Sel(cmbParallel, Conf.S.H("Download").I("Concurrent", 2).ToString()); Downloads.Pump(); }, null, 1, 8);
             S("downloads", "Starting", "Download.SkipDuplicates", "bool", "\uE8C8", "Skip links that are already in the queue", "The same link with the same options is not added twice while it waits or runs.");
             S("downloads", "Starting", "Download.JumpToQueue", "bool", "\uE8A7", "Open the Queue after starting a download", null);
-            S("downloads", "Starting", "General.ResumeOnStart", "bool", "\uE768", "Continue unfinished downloads at start-up", "Off: they wait in the queue, paused.");
+            S("downloads", "Starting", "General.ResumeOnStart", "bool", "\uE768", "Continue unfinished downloads and conversions at start-up", "Off: they wait in their lists.");
             S("downloads", "Quiet hours", "Download.QuietOn", "bool", "\uE708", "Quiet hours", "Downloads run at full speed between two times and wait the rest of the day.", Downloads.Pump);
             S("downloads", "Quiet hours", "Download.QuietFrom", "time", "\uE823", "Full speed from", null, Downloads.Pump, needs: "Download.QuietOn");
             S("downloads", "Quiet hours", "Download.QuietTo", "time", "\uE823", "Full speed until", "An earlier time than the start means the next morning.", Downloads.Pump, needs: "Download.QuietOn");
@@ -167,12 +167,13 @@ namespace SOURDOH
             S("performance", "Downloads", "Performance.DlPriority", "choice", "\uE9E9", "Priority", "Below normal keeps games and editors smooth.", null, PriorityChoices);
             S("performance", "Downloads", "Performance.DlCpuCap", "slider", "\uE950", "CPU limit", "A hard limit for yt-dlp and the FFmpeg it starts.", null, null, 0, 100, 5, "No limit");
             S("performance", "Downloads", "Performance.DlCores", "slider", "\uE964", "Cores", null, null, null, 0, cpus, 1, "All");
-            S("performance", "Conversions", "Performance.CvParallel", "count", "\uE8FD", "Conversions at the same time", "A graphics card handles 2 or 3. On the CPU, one already uses every core.", Converter.Pump, null, 1, 8);
+            S("performance", "Conversions", "Performance.CvParallel", "count", "\uE8FD", "Conversions at the same time", "A graphics card handles 2 or 3. On the CPU, one already uses every core. Photos always run several at once.", Converter.Pump, null, 1, 8);
             S("performance", "Conversions", "Performance.CvPriority", "choice", "\uE9E9", "Priority", null, null, PriorityChoices);
             S("performance", "Conversions", "Performance.CvCpuCap", "slider", "\uE950", "CPU limit", "Cooler and quieter, but slower. Estimates include it.", null, null, 0, 100, 5, "No limit");
             S("performance", "Conversions", "Performance.CvCores", "slider", "\uE964", "Cores", null, null, null, 0, cpus, 1, "All");
             S("performance", "Conversions", "Performance.FfThreads", "slider", "\uE8FD", "FFmpeg threads", "Also used when a download is joined or converted.", null, null, 0, Math.Max(2, cpus), 1, "Automatic");
             S("performance", "In the background", "Performance.PauseOnBattery", "bool", "\uE83F", "Pause downloads on battery", null, Downloads.Pump);
+            S("performance", "In the background", "General.KeepAwake", "bool", "\uE708", "Keep the PC awake while something is running", "The screen can still turn off. When everything is done or paused, Windows sleeps as usual.", AppCore.UpdateAwake);
             S("performance", "In the background", "General.ReleaseMemory", "bool", "\uE7B8", "Free memory while in the tray", "SOURDOH then needs only a few MB. Opening the window takes a moment longer.");
             S("performance", "In the background", "Performance.UiFps", "slider", "\uE916", "Progress updates per second", null, Downloads.UpdateTickerInterval, null, 1, 10, 1);
 
@@ -1332,7 +1333,7 @@ namespace SOURDOH
             if (!newer || Updates.Error.Length > 0 && !Updates.Updating) { Updates.Check(false); return; }
             if (!Updates.CanInstall) { Shell.Open(Updates.Project + "/releases/tag/v" + Updates.Version); return; }
             int conv = Converter.Running;
-            if (conv > 0 && Ask("Update now?", "SOURDOH restarts for the update, and that stops " + (conv == 1 ? "the running conversion" : conv + " running conversions") + ". Downloads go on where they stopped.", new[] { "Update now", "Not now" }) != "Update now") return;
+            if (conv > 0 && Ask("Update now?", "SOURDOH restarts for the update, and that stops " + (conv == 1 ? "the running conversion" : conv + " running conversions") + ". Downloads go on where they stopped, and the files stay in the converter's list.", new[] { "Update now", "Not now" }) != "Update now") return;
             Updates.Install(false);
         }
 

@@ -242,11 +242,32 @@ namespace SOURDOH
     public static class JsonStore
     {
         static readonly object L = new object();
+        // files another program kept locked at the start: the list in memory is empty then, and saving it would wipe out the real one
+        static readonly HashSet<string> Locked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public static bool Unread(string path) { lock (L) return Locked.Contains(path); }
+        internal static int Patience = 3000;
+
+        static string Text(string path)
+        {
+            System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
+            {
+                try { string t = File.ReadAllText(path); lock (L) Locked.Remove(path); return t; }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is UnauthorizedAccessException)) throw;
+                    if (sw.ElapsedMilliseconds < Patience) { System.Threading.Thread.Sleep(100); continue; }   // a virus scanner or a backup
+                    lock (L) Locked.Add(path);
+                    throw;
+                }
+            }
+        }
 
         public static void Write(string path, string text)
         {
             lock (L)
             {
+                if (Locked.Contains(path)) throw new IOException("the file couldn't be read at the start, so it stays as it is until SOURDOH starts again");
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 string tmp = path + ".tmp", bak = path + ".bak";
                 byte[] b = new System.Text.UTF8Encoding(false).GetBytes(text);
@@ -263,7 +284,7 @@ namespace SOURDOH
             string bak = path + ".bak";
             if (File.Exists(path))
             {
-                string text = File.ReadAllText(path);
+                string text = Text(path);
                 List<object> l = Parse(text);
                 if (l != null) return l;
                 string kept = Path.Combine(Path.GetDirectoryName(path), Path.GetFileNameWithoutExtension(path) + ".bad.json");
@@ -310,6 +331,7 @@ namespace SOURDOH
         public string ThumbUrl { get; set; }
         public string Preset { get; set; }
         public string What { get; set; }   // the options in words, to tell two downloads of one video apart
+        internal string Extra;             // Presets.Extras; null in entries made by 1.0.1 and earlier
         public long Size { get; set; }
         public double Duration { get; set; }
         public DateTime Date { get; set; }
@@ -343,13 +365,13 @@ namespace SOURDOH
 
         public Hash ToHash()
         {
-            return new Hash { { "Title", Title }, { "Url", Url }, { "File", File }, { "Channel", Channel }, { "ThumbUrl", ThumbUrl }, { "Preset", Preset }, { "What", What ?? "" },
+            return new Hash { { "Title", Title }, { "Url", Url }, { "File", File }, { "Channel", Channel }, { "ThumbUrl", ThumbUrl }, { "Preset", Preset }, { "What", What ?? "" }, { "Extra", Extra },
                               { "Size", (double)Size }, { "Duration", Duration }, { "Date", Date.ToString("o") } };
         }
         public static HistoryItem From(Hash h)
         {
             DateTime d; DateTime.TryParse(h.S("Date"), null, System.Globalization.DateTimeStyles.RoundtripKind, out d);
-            return new HistoryItem { Title = h.S("Title"), Url = h.S("Url"), File = h.S("File"), Channel = h.S("Channel"), ThumbUrl = h.S("ThumbUrl"), Preset = h.S("Preset"), What = h.S("What"),
+            return new HistoryItem { Title = h.S("Title"), Url = h.S("Url"), File = h.S("File"), Channel = h.S("Channel"), ThumbUrl = h.S("ThumbUrl"), Preset = h.S("Preset"), What = h.S("What"), Extra = h["Extra"] as string,
                                      Size = (long)h.D("Size"), Duration = h.D("Duration"), Date = d };
         }
     }
@@ -358,14 +380,20 @@ namespace SOURDOH
     {
         public static readonly ObservableCollection<HistoryItem> Items = new ObservableCollection<HistoryItem>();
         static DispatcherTimer _save;
+        // the same list for other threads, which may not read Items
+        internal static volatile HistoryItem[] All = new HistoryItem[0];
+        static bool _loading;
+        static History() { Items.CollectionChanged += (s, e) => { if (!_loading) All = Items.ToArray(); }; }
 
         public static void Load()
         {
             try
             {
+                _loading = true;
                 foreach (object o in JsonStore.Read(AppPaths.HistoryFile)) { Hash h = o as Hash; if (h != null) Items.Add(HistoryItem.From(h)); }
             }
             catch (Exception ex) { Log.Write("History could not be read: " + ex.Message, "warn"); }
+            finally { _loading = false; All = Items.ToArray(); }
         }
 
         public static void Add(HistoryItem it)
@@ -400,7 +428,6 @@ namespace SOURDOH
         static readonly string[] SideExts = { ".jpg", ".jpeg", ".png", ".webp", ".srt", ".vtt", ".ass", ".lrc", ".ttml", ".json3" };
 
         // what is known about a file name: which video it came from, or null
-        internal static HistoryItem FindFile(string file) { return Items.FirstOrDefault(x => string.Equals(x.File, file, StringComparison.OrdinalIgnoreCase)); }
 
         public static void SaveSoon()
         {

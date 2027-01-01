@@ -19,9 +19,11 @@ namespace SOURDOH
         public string Path, Format, Kind = "unknown";   // video | audio | image
         public long Size; public double Duration, Bitrate;
         public string VCodec = "", PixFmt = "", Transfer = "", Primaries = "", Matrix = "", Profile = ""; public int W, H, BitDepth = 8; public double Fps, Sar = 1; public long Frames;
-        public bool HasVideo, HasAudio, HasAlpha, Hdr, Animated, Rgb, HasExif; public int VIndex, CoverIndex = -1; public string CoverCodec = "";
+        public bool HasVideo, HasAudio, HasAlpha, Hdr, Animated, Rgb, HasExif, HasIcc; public int VIndex, CoverIndex = -1; public string CoverCodec = "";
         public string SteadyFps;            // variable frame rate: the constant rate it should become when an editor needs one ("30000/1001"), else null
         public int Group = -1;              // HEIC tiles and AVIF transparency: the stream group that makes up the picture
+        public bool Interlaced;             // two half pictures in one frame (TV, DVD, camcorders)
+        public string Location = "";        // where an iPhone filmed it: Apple's own tag, which FFmpeg doesn't carry over
         public bool AlphaTrack;             // WebM transparency only the libvpx decoder reads
         public string ACodec = ""; public int ARate, AChannels, AStreams, ABits; public double ABitrate;
         public List<AudioTrack> Audio = new List<AudioTrack>(); public List<SubTrack> Subs = new List<SubTrack>();
@@ -98,6 +100,8 @@ namespace SOURDOH
             try { p.Size = new FileInfo(path).Length; } catch { }
             Hash f = j.H("format");
             p.Format = f.S("format_name"); p.Duration = f.D("duration"); p.Bitrate = f.D("bit_rate");
+            string place = f.H("tags").S("location").Length > 0 ? "" : f.H("tags").S("com.apple.quicktime.location.ISO6709").Trim();
+            if (Regex.IsMatch(place, @"^[+-][\d.]+[+-][\d.]+([+-][\d.]+)?/?$")) p.Location = place;
             double r = 0; string rs = "";
             foreach (Hash s in List(j, "streams"))
             {
@@ -117,7 +121,8 @@ namespace SOURDOH
                     if (p.Duration <= 0) p.Duration = s.D("duration");
                     if (s.H("tags").S("alpha_mode") == "1") { p.AlphaTrack = p.HasAlpha = true; }
                     Look(p);
-                    foreach (Hash sd in List(s, "side_data_list")) if (sd.ContainsKey("rotation")) p.Rotation = sd.I("rotation");
+                    p.Interlaced = Array.IndexOf(new[] { "tt", "bb", "tb", "bt" }, s.S("field_order")) >= 0;
+                    foreach (Hash sd in List(s, "side_data_list")) SideData(p, sd);
                 }
                 else if (type == "audio")
                 {
@@ -135,7 +140,7 @@ namespace SOURDOH
             foreach (Hash fr in List(j, "frames"))
             {
                 if (fr.S("media_type") != "video") continue;
-                foreach (Hash sd in List(fr, "side_data_list")) { if (sd.ContainsKey("rotation")) p.Rotation = sd.I("rotation"); if (sd.S("side_data_type").StartsWith("EXIF")) p.HasExif = true; }
+                foreach (Hash sd in List(fr, "side_data_list")) SideData(p, sd);
                 break;
             }
             if (p.HasVideo && (ext == ".heic" || ext == ".heif" || ext == ".avif")) ReadGroup(p);
@@ -160,10 +165,33 @@ namespace SOURDOH
                 // variable frame rate (phones, screen recorders). Interlaced video reports the field rate, twice the frame rate: that's steady
                 if (r > 0 && !p.Animated && p.Frames != 1 && Math.Abs(r - p.Fps) / p.Fps > 0.005 && Math.Abs(r / p.Fps - 2) > 0.02) p.SteadyFps = r <= 121 && r <= p.Fps * 2.5 && r >= p.Fps ? rs : Standard(p.Fps);
             }
+            p.Interlaced &= p.Kind == "video" && !p.Animated && p.Frames != 1 && !LooksProgressive(p);
             if (p.Bitrate <= 0 && p.Duration > 0) p.Bitrate = p.Size * 8.0 / p.Duration;
             if (p.HasAudio && p.ABitrate <= 0 && p.Kind == "audio" && p.Duration > 0) p.ABitrate = p.Size * 8.0 / p.Duration;
             if (Math.Abs(p.Rotation) % 180 == 90) { int t = p.W; p.W = p.H; p.H = t; p.Sar = 1 / p.Sar; }
             return p;
+        }
+
+        static void SideData(ProbeInfo p, Hash sd)
+        {
+            string type = sd.S("side_data_type");
+            if (sd.ContainsKey("rotation")) p.Rotation = sd.I("rotation");
+            if (type.StartsWith("EXIF", StringComparison.OrdinalIgnoreCase)) p.HasExif = true;
+            if (type.StartsWith("ICC", StringComparison.OrdinalIgnoreCase)) p.HasIcc = true;
+        }
+
+        // many DVDs hold a film, with whole pictures, in a file marked as interlaced: look at three places before believing the mark
+        static bool LooksProgressive(ProbeInfo p)
+        {
+            if (Tools.Ffmpeg == null || !Encoders.HasFilter("idet")) return false;
+            double whole = 0, half = 0;
+            foreach (double at in p.Duration > 12 ? new[] { 0.2, 0.5, 0.8 } : new[] { 0.0 })
+            {
+                RunResult r = ChildProc.Run(Tools.Ffmpeg, new[] { "-hide_banner", "-nostdin", "-nostats", "-ss", U.F(p.Duration * at, "0.###"), "-i", p.Path, "-map", "0:" + p.VIndex, "-frames:v", "40", "-vf", "idet", "-f", "null", "-" }, 15000);
+                foreach (Match m in Regex.Matches(r.StdErr, @"Multi frame detection: TFF:\s*(\d+) BFF:\s*(\d+) Progressive:\s*(\d+)"))
+                { half += U.ToNum(m.Groups[1].Value) + U.ToNum(m.Groups[2].Value); whole += U.ToNum(m.Groups[3].Value); }
+            }
+            return whole >= 20 && whole > half * 5;
         }
 
         // what the pixel format and colour tags mean
@@ -407,7 +435,7 @@ namespace SOURDOH
         public double EffDuration, VKbps, AKbps, OutW, OutH, OutFps;
         // target size: the limit in bytes, the audio bitrate the budget allows, and what was adjusted to fit
         public double FitBytes, SizeAudioK, QualityRatio; public bool AutoScaled, AutoFps, AudioReduced, SourceIsLimit;
-        public bool AudioEncoded, FirstTrackOnly, SteadyFps, SubsLost;
+        public bool AudioEncoded, FirstTrackOnly, SteadyFps, SubsLost, Deinterlaced;
         internal int VideoEnd;   // Args up to here are the picture (all that the first of two passes needs)
         public string Command { get { return "ffmpeg " + U.ArgString((Pass1 != null ? Pass1.Concat(new[] { "&&", "ffmpeg" }) : Enumerable.Empty<string>()).Concat(Args)); } }
     }
@@ -460,6 +488,17 @@ namespace SOURDOH
             return (tags.Length > 0 ? "setparams=" + tags.Substring(1) + "," : "") + "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv";
         }
         static bool WantTonemap(ProbeInfo p, Hash o, bool keepsHdr) { string tm = o.S("Tonemap"); return p.Hdr && tm != "off" && (tm == "on" || !keepsHdr) && Encoders.HasFilter("zscale"); }
+
+        // one picture from two halves, at the same frame rate; pictures that aren't marked as halves stay as they are
+        static string DeinterlaceFilter(ProbeInfo p, Hash o, ConvPlan plan)
+        {
+            string f = !p.Interlaced || !o.B("Deinterlace") ? null : Encoders.HasFilter("bwdif") ? "bwdif" : Encoders.HasFilter("yadif") ? "yadif" : null;
+            if (f == null) return null;
+            plan.Deinterlaced = true;
+            return f + "=mode=send_frame:deint=interlaced";
+        }
+
+        static void Location(ProbeInfo p, Hash o, List<string> a) { if (p.Location.Length > 0 && o.B("KeepMeta")) a.AddRange(new[] { "-metadata", "location=" + p.Location }); }
 
         // sampleStart/sampleLen >= 0 build a short measurement run instead of the full conversion
         public static ConvPlan Build(ProbeInfo p, Hash o, ConvTarget t, string output, string temp, double sampleStart = -1, double sampleLen = -1, bool noAudio = false)
@@ -521,6 +560,7 @@ namespace SOURDOH
             if (t.Ext == "mkv") { if (p.Format.Contains("matroska")) a.AddRange(new[] { "-map", "0:t?" }); }
             else { a.AddRange(new[] { "-movflags", "+faststart" }); if (p.VCodec == "hevc") a.AddRange(new[] { "-tag:v:0", "hvc1" }); }
             a.AddRange(new[] { "-map_metadata", o.B("KeepMeta") ? "0" : "-1", "-map_chapters", o.B("KeepMeta") ? "0" : "-1" });
+            if (t.Ext != "mkv") Location(p, o, a);
             plan.Encoder = "copy";
         }
 
@@ -546,7 +586,7 @@ namespace SOURDOH
             double w = p.W * p.Sar, h = p.H, want = U.ToNum(o.S("GifWidth"), 0);   // GIF pixels are square
             if (want > 0 && want < w) { h = h * want / w; w = want; }
             plan.OutW = Math.Max(1, Math.Round(w)); plan.OutH = Math.Max(1, Math.Round(h)); plan.OutFps = fps; plan.Tonemap = WantTonemap(p, o, false);
-            string f = "[0:" + p.VIndex + "]fps=" + U.F(fps) + (plan.OutW != p.W || plan.OutH != p.H ? ",scale=" + plan.OutW + ":" + plan.OutH + ":flags=lanczos,setsar=1" : "") + (plan.Tonemap ? "," + TonemapFilter(p) + ",format=rgb24" : "") + ",split[s0][s1];";
+            string de = DeinterlaceFilter(p, o, plan), f = "[0:" + p.VIndex + "]" + (de == null ? "" : de + ",") + "fps=" + U.F(fps) + (plan.OutW != p.W || plan.OutH != p.H ? ",scale=" + plan.OutW + ":" + plan.OutH + ":flags=lanczos,setsar=1" : "") + (plan.Tonemap ? "," + TonemapFilter(p) + ",format=rgb24" : "") + ",split[s0][s1];";
             // one palette for the whole clip looks best but holds every picture in memory; long clips get a palette per picture
             bool longClip = plan.EffDuration <= 0 || plan.EffDuration * fps * plan.OutW * plan.OutH * 4 > 800e6;
             f += longClip ? "[s0]palettegen=stats_mode=single[p];[s1][p]paletteuse=new=1:dither=bayer:bayer_scale=5"
@@ -593,7 +633,8 @@ namespace SOURDOH
                 if (pick > 0 && pick < Math.Min(p.W, p.H)) { target = pick; plan.AutoScaled = true; }
             }
             List<string> vf = new List<string>();
-            // frame rate first: the other steps then have less to do
+            string de = DeinterlaceFilter(p, o, plan); if (de != null) vf.Add(de);
+            // then the frame rate: the other steps have less to do
             double fps = p.Fps, tf = U.ToNum(o.S("Fps"), 0);
             if (fpsCap > 0 && (tf <= 0 || tf > fpsCap) && fps > fpsCap + 0.01) { tf = fpsCap; plan.AutoFps = true; }
             if (tf > 0 && tf < p.Fps - 0.05)
@@ -715,7 +756,7 @@ namespace SOURDOH
             if (noAudio) a.Add("-an"); else a.AddRange(aud);
             if (sample || Editing(t)) { a.Add("-sn"); plan.SubsLost = Editing(t) && p.Subs.Count > 0; } else if (p.Subs.Count > 0) Subtitles(p, t, a, plan); else a.Add("-sn");
             a.AddRange(new[] { "-map_metadata", o.B("KeepMeta") ? "0" : "-1", "-map_chapters", o.B("KeepMeta") ? "0" : "-1" });
-            if (t.Ext == "mp4" || t.Ext == "mov") { if (o.B("Faststart")) a.AddRange(new[] { "-movflags", "+faststart" }); }
+            if (t.Ext == "mp4" || t.Ext == "mov") { if (o.B("Faststart")) a.AddRange(new[] { "-movflags", "+faststart" }); Location(p, o, a); }
             a.Add("-dn");
         }
 
@@ -899,7 +940,8 @@ namespace SOURDOH
                 default: fmt = p.HasAlpha ? (deep ? "rgba64le" : "rgba") : deep ? "rgb48le" : "rgb24"; break;
             }
             string src = p.Group >= 0 ? "[0:g:" + p.Group + "]" : "[0:" + p.VIndex + "]";
-            string chain = (o.B("KeepMeta") ? "" : "sidedata=mode=delete,") + (resize ? "scale=" + w + ":" + h + ":flags=lanczos," : "") + (plan.Tonemap ? TonemapFilter(p) + "," : "");
+            // AVIF says with two tags what its colours mean: read them from the photo's own colour profile, which FFmpeg would drop
+            string chain = (t.Family == "avif" && p.HasIcc && Encoders.HasFilter("iccdetect") ? "iccdetect," : "") + (o.B("KeepMeta") || (t.Family == "tiff" && p.HasIcc) ? "" : "sidedata=mode=delete,") + (resize ? "scale=" + w + ":" + h + ":flags=lanczos," : "") + (plan.Tonemap ? TonemapFilter(p) + "," : "");
             bool two = t.Family == "avif" && p.HasAlpha;   // AVIF keeps transparency as a second picture
             if (flatten)
             {
@@ -917,7 +959,7 @@ namespace SOURDOH
             {
                 case "jpg": a.AddRange(new[] { "-c:v", "mjpeg", "-q:v", ((int)Math.Round(2 + (100 - iq) * 29 / 99.0)).ToString() }); break;
                 case "png": a.AddRange(new[] { "-c:v", "png", "-compression_level", Math.Max(0, Math.Min(9, o.I("PngLevel", 6))).ToString(), "-pred", "mixed" }); break;
-                case "webp": if (o.B("WebpLossless")) a.AddRange(new[] { "-c:v", "libwebp", "-lossless", "1", "-compression_level", "6" }); else a.AddRange(new[] { "-c:v", "libwebp", "-quality", iq.ToString(), "-compression_level", "6" }); break;
+                case "webp": if (o.B("WebpLossless")) a.AddRange(new[] { "-c:v", "libwebp", "-lossless", "1", "-compression_level", "6" }); else a.AddRange(new[] { "-c:v", "libwebp", "-quality", iq.ToString(), "-compression_level", "4" }); break;   // 6 takes twice as long for 1% less
                 case "avif": a.AddRange(new[] { "-c:v", "libaom-av1", "-still-picture", "1", "-cpu-used", "6", "-crf", ((int)Math.Round(10 + (100 - iq) * 0.45)).ToString(), "-b:v", "0" }); break;
                 case "bmp": a.AddRange(new[] { "-c:v", "bmp" }); break;
                 case "tiff": a.AddRange(new[] { "-c:v", "tiff", "-compression_algo", "lzw" }); break;
@@ -1027,6 +1069,10 @@ namespace SOURDOH
             return t.Kind == "image" ? "A video can't become a picture." : "This file has no sound.";
         }
 
+        // the same format again only pays off when the source spends far more data than the chosen quality needs
+        static bool MuchSmaller(Analysis an, ProbeInfo p, double size) { return size > 0 && p.Size > 0 && size < p.Size * (an.Measured ? 0.7 : 0.4); }
+        const string Again = "It's already {0}, but with far more data than this quality needs. Encoding it again makes it much smaller and loses a little quality.";
+
         static string Kb(double k) { return U.F(k, "0") + " kbps"; }
 
         public static Analysis Analyze(ProbeInfo p, Hash o, ConvTarget t, Measurement m, HashSet<string> reserved)
@@ -1084,7 +1130,7 @@ namespace SOURDOH
             string src = p.Kind == "audio" || t.Kind == "audio" ? p.ACodec : p.VCodec;
             bool sameCodec = t.Kind == "video" && (src == t.Family || (src == "dnxhd" && t.Family == "dnxhr"));
             bool trimmed = timed && p.Duration > 0 && dur < p.Duration - 0.1;
-            bool changesPicture = plan.OutW < p.W - 1 || plan.OutH < p.H - 1 || plan.OutFps < p.Fps - 0.05 || plan.Tonemap || plan.SteadyFps || trimmed || (mode != "quality" && !plan.SourceIsLimit);
+            bool changesPicture = plan.OutW < p.W - 1 || plan.OutH < p.H - 1 || plan.OutFps < p.Fps - 0.05 || plan.Tonemap || plan.SteadyFps || plan.Deinterlaced || trimmed || (mode != "quality" && !plan.SourceIsLimit);
             string trim = ConvBuild.TrimProblem(p, o); if (trim != null) an.Add("warn", trim);
             if (!known) an.Add("info", "This file doesn't say how long it is, so size and time can't be estimated.");
             if (plan.EncoderNote != null) an.Add("warn", plan.EncoderNote);
@@ -1104,7 +1150,8 @@ namespace SOURDOH
             else if (t.Kind == "video")
             {
                 bool small = mode == "size" && p.Size > 0 && p.Size <= plan.FitBytes && !trimmed;
-                if (sameCodec && !changesPicture && !small) an.Add("pointless", "It's already " + Codecs.Nice(src) + ". Encoding it again only loses quality. Use Remux to change just the container" + (o.B("Normalize") && p.HasAudio ? " or the loudness" : "") + ", or pick a lower resolution to make it smaller.");
+                if (sameCodec && !changesPicture && !small && MuchSmaller(an, p, size)) an.Add("info", string.Format(Again, Codecs.Nice(src)));
+                else if (sameCodec && !changesPicture && !small) an.Add("pointless", "It's already " + Codecs.Nice(src) + ". Encoding it again only loses quality. Use Remux to change just the container" + (o.B("Normalize") && p.HasAudio ? " or the loudness" : "") + ", or pick a lower resolution to make it smaller.");
                 else if (sameCodec && !small) an.Add("info", "Same format as the source, but the picture, size or length changes, so encoding it again makes sense.");
                 int rank = Rank(src), trank = Rank(t.Family);
                 if (mode == "quality" && !sameCodec && rank > 0 && trank > 0 && trank < rank) an.Add("info", Codecs.Nice(t.Family) + " needs about " + (trank == 1 && rank >= 3 ? "1.5–2×" : "1.3×") + " the data of " + Codecs.Nice(src) + " for the same quality, so expect a bigger file. In return it plays almost everywhere.");
@@ -1112,6 +1159,8 @@ namespace SOURDOH
                 if (!gpu && time > 60 && Encoders.HasGpu(t.Family) && plan.EncoderNote == null && (m == null || !m.CpuFallback)) an.Add("info", "Your GPU can do this much faster: set the encoder to Automatic.");
                 if (editing && !sameCodec) an.Add("info", "Editing formats play back smoothly on a timeline, but the files are 10–30× bigger. Use them for editing only.");
                 if (plan.SteadyFps) an.Add("info", "The frame rate varies in the source. It becomes a steady " + U.F(plan.OutFps, "0.##") + " fps, so picture and sound stay in sync in editors.");
+                if (plan.Deinterlaced) an.Add("info", "Interlaced source (TV, DVD or camcorder): the stripes in moving parts are removed.");
+                else if (p.Interlaced) an.Add("warn", "Interlaced source (TV, DVD or camcorder): moving parts will show stripes. “Remove interlacing stripes” under Picture prevents that.");
                 double target = U.ToNum(o.S("Res"), 0);
                 if (target > 0 && Math.Min(p.W, p.H) < target) an.Add("info", "The source is " + Math.Min(p.W, p.H) + "p, so it isn't scaled up (that adds no detail).");
                 if (plan.Tonemap) an.Add("info", "HDR source: colors are tone-mapped to standard (SDR), so they don't look washed out.");
@@ -1165,6 +1214,7 @@ namespace SOURDOH
                 bool tgtLossless = t.Family == "flac" || t.Family == "wav", same = p.ACodec == t.Family || (t.Family == "wav" && p.ACodec.StartsWith("pcm_") && p.Kind == "audio" && System.IO.Path.GetExtension(p.Path).ToLowerInvariant() == ".wav");
                 bool shallower = t.Family == "wav" && o.S("Wav") == "16" && a0.Bits > 16;
                 if (srcLossy && tgtLossless) an.Add("warn", "The source is already lossy (" + Codecs.Nice(p.ACodec) + "). " + t.Family.ToUpperInvariant() + " makes a far bigger file that sounds no better.");
+                else if (same && !loud && !trimmed && !shallower && !tgtLossless && p.Kind == "audio" && MuchSmaller(an, p, size)) an.Add("info", string.Format(Again, Codecs.Nice(p.ACodec)));
                 else if (same && !loud && !trimmed && !shallower) an.Add("pointless", "It's already " + (t.Family == "wav" ? "WAV" : Codecs.Nice(p.ACodec)) + ". " + (tgtLossless ? "Nothing would change." : "Encoding it again only loses quality."));
                 else if (srcLossy) an.Add("info", "The source is already compressed (" + Codecs.Nice(p.ACodec) + "), so encoding it again loses a little quality. Keep the bitrate high.");
                 else if (!tgtLossless) an.Add("ok", "Lossless source: a much smaller file that sounds nearly the same.");
@@ -1181,7 +1231,8 @@ namespace SOURDOH
                 bool srcLossy = Codecs.LossyImage(p.VCodec) && !(p.VCodec == "webp" && !p.PixFmt.StartsWith("yuv"));   // lossless WebP is stored as RGB
                 bool tgtLossless = t.Family == "png" || t.Family == "bmp" || t.Family == "tiff" || (t.Family == "webp" && o.B("WebpLossless"));
                 string from = p.VCodec == "hevc" ? "HEIC" : avif ? "AVIF" : Codecs.Nice(p.VCodec);
-                if (srcName == t.Family && plan.OutW == p.W) an.Add("pointless", "It's already " + nice + ". " + (tgtLossless ? "Nothing would change, unless you resize it." : "Saving it again only loses quality, unless you resize it."));
+                if (srcName == t.Family && plan.OutW == p.W && !tgtLossless && MuchSmaller(an, p, size)) an.Add("info", string.Format(Again, nice));
+                else if (srcName == t.Family && plan.OutW == p.W) an.Add("pointless", "It's already " + nice + ". " + (tgtLossless ? "Nothing would change, unless you resize it." : "Saving it again only loses quality, unless you resize it."));
                 else if (srcLossy && tgtLossless) an.Add("warn", "The source is already lossy (" + from + "), so " + nice + " makes a bigger file that looks no better. Fine if an app needs it.");
                 else if (!srcLossy && !tgtLossless) an.Add("ok", "Lossless source: a much smaller file with little visible change at quality " + o.I("ImgQuality", 90) + ".");
                 else an.Add("ok", tgtLossless ? "Lossless: every detail is kept." : "Works well.");
@@ -1189,7 +1240,8 @@ namespace SOURDOH
                 if (p.Animated) an.Add("info", "Only the first picture of the animation is kept.");
                 if (t.Family == "avif") an.Add("info", "AVIF makes the smallest files, but it's slow to encode and some older apps can't open it.");
                 if (t.Family == "webp" && Math.Max(plan.OutW, plan.OutH) > 16383) an.Add("bad", "WebP pictures can't be larger than 16383 pixels. Resize it or pick another format.");
-                if (p.HasExif && o.B("KeepMeta") && t.Family != "png" && !(t.Family == "jpg" && p.VCodec == "mjpeg")) an.Add("info", "Camera details (date, place, lens) aren't carried over to " + nice + ".");
+                if (p.HasIcc && t.Family == "bmp") an.Add("warn", "This photo has its own color profile, and BMP can't hold one, so colors may look different. PNG keeps them.");
+                if (p.HasExif && o.B("KeepMeta") && t.Family != "png" && t.Family != "jpg" && t.Family != "webp") an.Add("info", "Camera details (date, place, lens) aren't carried over to " + nice + ".");
             }
             if (plan.SubsLost) an.Add("info", editing ? "Subtitles aren't kept in editing formats." : "Some subtitles are left out: " + t.Ext.ToUpperInvariant() + " can't hold that kind.");
 
@@ -1321,7 +1373,7 @@ namespace SOURDOH
                     m.Wall = clock.Elapsed.TotalSeconds;
                     long now = File.Exists(tmp) ? new FileInfo(tmp).Length : 0;
                     lock (lk) samples.Add(new[] { m.Wall, curT, Math.Max(curS, now) });
-                    if (!cp.Killed && cp.ExitCode != 0) { string e; lock (err) e = err.ToString(); m.Error = Converter.Explain(e, p.Path, null); return gpu; }
+                    if (!cp.Killed && cp.ExitCode != 0) { string e; lock (err) e = err.ToString(); m.Error = Converter.Explain(e, p.Path, null) ?? "FFmpeg stopped with exit code " + cp.ExitCode + "."; return gpu; }
                     finished = !cp.Killed;
                     if (image) { if (now > 0) { m.ExactSize = now; m.Ok = true; } else m.Error = "no picture came out"; return gpu; }
                 }
@@ -1495,6 +1547,73 @@ namespace SOURDOH
             ThreadPool.QueueUserWorkItem(_ => { Sweep(System.IO.Path.Combine(AppPaths.Temp, "measure"), "sample-*"); Sweep(AppPaths.Temp, "pass-*"); });
         }
 
+        // ---- the list is kept: files that aren't converted yet are there again after a restart or a power cut
+        static bool _keep; static DispatcherTimer _save;
+
+        static void SaveSoon()
+        {
+            if (!_keep) return;
+            if (_save == null) { _save = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; _save.Tick += (s, e) => Save(); }
+            if (!_save.IsEnabled) _save.Start();
+        }
+
+        // files one by one; the options of those under way come first, each set once (a folder of 2,000 files shares one)
+        internal static void Save()
+        {
+            if (_save != null) _save.Stop();
+            if (!_keep) return;
+            List<Hash> sets = new List<Hash>(); List<object> files = new List<object>();
+            foreach (ConvItem it in Items)
+            {
+                if (it.Status == "done" || it.Status == "skipped" || it.Status == "cancelled" || it.Status == "failed" || it.Status == "error") continue;
+                Hash h = new Hash { { "Path", it.Path } };
+                if (it.Options != null && it.Target != null && it.Status != "ready")
+                {
+                    int n = sets.FindIndex(x => ReferenceEquals(x, it.Options)); if (n < 0) { n = sets.Count; sets.Add(it.Options); }
+                    h["Set"] = n; h["Target"] = it.Target.Id; h["DeleteSource"] = it.DeleteSource;
+                }
+                files.Add(h);
+            }
+            try
+            {
+                if (files.Count == 0 && !JsonStore.Unread(AppPaths.ConvertQueueFile)) { U.TryDelete(AppPaths.ConvertQueueFile); JsonStore.Forget(AppPaths.ConvertQueueFile); }
+                else JsonStore.Write(AppPaths.ConvertQueueFile, Json.Write(sets.Select((x, i) => (object)new Hash { { "Options", x }, { "Set", i } }).Concat(files).ToList()));
+            }
+            catch (Exception ex) { Log.Write("The convert list could not be saved: " + ex.Message, "warn"); }
+        }
+
+        public static void Load(bool resume)
+        {
+            _keep = true;
+            try
+            {
+                Dictionary<int, Hash> sets = new Dictionary<int, Hash>();
+                foreach (Hash h in JsonStore.Read(AppPaths.ConvertQueueFile).OfType<Hash>())
+                {
+                    Hash o = h["Options"] as Hash;
+                    if (o != null) { Hash all = Conf.Defaults().H("Convert"); foreach (var kv in o) all[kv.Key] = kv.Value; sets[h.I("Set")] = all; continue; }
+                    string path = h.S("Path");
+                    // a network drive that isn't there yet would hold up the start: reading the file tells, in the background
+                    bool far = true; try { string root = System.IO.Path.GetPathRoot(path); far = root.StartsWith("\\\\") || new DriveInfo(root).DriveType == DriveType.Network; } catch { }
+                    if (path.Length == 0 || !far && !File.Exists(path)) continue;
+                    if (!resume || h.S("Target").Length == 0 || !sets.TryGetValue(h.I("Set"), out o)) { Add(path, far); continue; }
+                    ConvItem it = new ConvItem { Path = path, Options = o, Target = Targets.Get(h.S("Target")), DeleteSource = h.B("DeleteSource") };
+                    Items.Add(it);
+                    ProbeAsync(it, () => Requeue(it));
+                }
+            }
+            catch (Exception ex) { Log.Write("The convert list could not be read: " + ex.Message, "warn"); }
+        }
+
+        static void Requeue(ConvItem it)
+        {
+            string no = ConvAnalyze.WhyNot(it.Probe, it.Target), bad; ConvAnalyze.OutputDir(it.Probe, it.Options, out bad);
+            if (no != null || bad != null) { Skip(it, no ?? bad); return; }
+            it.Output = ConvAnalyze.OutputPath(it.Probe, it.Options, it.Target, Reserved());
+            if (File.Exists(it.Output) && it.Options.S("Conflict") == "skip") { Skip(it, "“" + System.IO.Path.GetFileName(it.Output) + "” already exists"); return; }
+            it.Status = "queued"; it.StatusText = "Queued"; it.Info = "→ " + System.IO.Path.GetFileName(it.Output);
+        }
+
         static void Sweep(string dir, string mask)
         {
             try { if (Directory.Exists(dir)) foreach (string f in Directory.GetFiles(dir, mask)) if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-1)) U.TryDelete(f); } catch { }
@@ -1520,15 +1639,15 @@ namespace SOURDOH
         // a file of the list that hasn't been converted yet: another conversion must not write over it
         internal static bool IsPendingSource(string path) { return UiThread.IsUi && Items.Any(i => i.Status != "done" && string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase)); }
 
-        public static ConvItem Add(string path)
+        public static ConvItem Add(string path, bool unseen = false)
         {
-            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+            if (string.IsNullOrEmpty(path) || !unseen && !File.Exists(path)) return null;
             ConvItem dup = Items.FirstOrDefault(i => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase) && i.Status != "done");
             if (dup != null) return dup;
             ConvItem it = new ConvItem { Path = path };
             Items.Add(it);
             ProbeAsync(it, () => { if (it.Status == "probing") { it.Status = "ready"; it.StatusText = "Ready"; } });
-            Raise();
+            SaveSoon(); Raise();
             return it;
         }
 
@@ -1570,9 +1689,9 @@ namespace SOURDOH
             });
         }
 
-        public static void Remove(ConvItem it) { it.Removed = true; if (it.Status == "running") Cancel(it); Items.Remove(it); Raise(); }
+        public static void Remove(ConvItem it) { it.Removed = true; if (it.Status == "running") Cancel(it); Items.Remove(it); SaveSoon(); Raise(); }
 
-        public static void ClearDone() { foreach (ConvItem i in Items.Where(x => x.Status == "done" || x.Status == "skipped" || x.Status == "cancelled" || x.Status == "error" || x.Status == "failed").ToList()) { i.Removed = true; Items.Remove(i); } Raise(); }
+        public static void ClearDone() { foreach (ConvItem i in Items.Where(x => x.Status == "done" || x.Status == "skipped" || x.Status == "cancelled" || x.Status == "error" || x.Status == "failed").ToList()) { i.Removed = true; Items.Remove(i); } SaveSoon(); Raise(); }
 
         static HashSet<string> Reserved() { return new HashSet<string>(Items.Where(i => (i.Status == "queued" || i.Status == "running") && i.Output != null).Select(i => i.Output.ToLowerInvariant())); }
 
@@ -1583,6 +1702,7 @@ namespace SOURDOH
         {
             int n = 0;
             HashSet<string> reserved = Reserved();
+            Hash o = options.Copy();   // nobody changes it from here on, so all files can share it
             ConvTarget t = Targets.Get(options.S("Target"));
             foreach (ConvItem it in items.ToList())
             {
@@ -1591,13 +1711,14 @@ namespace SOURDOH
                 if (no != null) { Skip(it, no); continue; }
                 ConvAnalyze.OutputDir(it.Probe, options, out bad);
                 if (bad != null) { it.Status = "failed"; it.StatusText = "Failed"; it.Info = bad; continue; }
-                it.Options = options.Copy(); it.Target = t;
+                it.Options = o; it.Target = t;
                 it.Output = ConvAnalyze.OutputPath(it.Probe, it.Options, t, reserved);
                 if (File.Exists(it.Output) && options.S("Conflict") == "skip") { Skip(it, "“" + System.IO.Path.GetFileName(it.Output) + "” already exists"); continue; }
                 it.DeleteSource = options.B("DeleteSource");
                 it.Status = "queued"; it.StatusText = "Queued"; it.Progress = 0; it.Info = "→ " + System.IO.Path.GetFileName(it.Output);
                 n++;
             }
+            SaveSoon();
             Pump();
             return n;
         }
@@ -1617,18 +1738,34 @@ namespace SOURDOH
                 it.Output = ConvAnalyze.OutputPath(it.Probe, o, it.Target, Reserved());
                 it.Status = "queued"; it.StatusText = "Queued (after download)"; it.Info = "→ " + System.IO.Path.GetFileName(it.Output);
             });
-            Raise();
+            SaveSoon(); Raise();
         }
+
+        // A video keeps every core busy, a photo only one for a moment: several at once finish a folder of photos many times sooner.
+        // With a CPU limit, which counts for each FFmpeg, only as many as the user set.
+        internal static int AtOnce(bool photos)
+        {
+            Hash perf = Conf.S.H("Performance");
+            int max = Math.Max(1, Math.Min(8, perf.I("CvParallel", 1)));
+            Limits l = Limits.From(perf, "Cv");
+            return !photos || l.CpuCap > 0 ? max : Math.Max(max, Math.Min(8, (l.Cores > 0 ? l.Cores : Environment.ProcessorCount) / 2));
+        }
+
+        // how many places a photo takes (big ones need a lot of memory); 0 = not a photo
+        static int Weight(ConvItem it) { return it.Target == null || it.Target.Kind != "image" || it.Probe == null ? 0 : (int)Math.Max(1, Math.Min(8, Math.Ceiling(it.Probe.W * (double)it.Probe.H / 25e6))); }
 
         public static void Pump()
         {
-            int max = Math.Max(1, Math.Min(8, Conf.S.H("Performance").I("CvParallel", 1)));
-            int running = Running;
+            int max = AtOnce(false), slots = AtOnce(true), running = 0, photos = 0;
+            foreach (ConvItem it in Items) if (it.Status == "running") { running++; photos += Weight(it); }
+            bool mixed = Items.Any(i => i.Status == "running" && Weight(i) == 0);
             foreach (ConvItem it in Items.ToList())
             {
-                if (running >= max) break;
                 if (it.Status != "queued" || it.Probe == null) continue;
-                Start(it); if (it.Status == "running") running++;
+                int w = Weight(it);
+                // strictly in order: a video behind photos waits for them, or it would never get its turn
+                if (w > 0 && !mixed ? photos > 0 && photos + w > slots : running >= max) break;
+                Start(it); running++; photos += w; mixed |= w == 0;
             }
             Raise();
         }
@@ -1636,7 +1773,7 @@ namespace SOURDOH
         public static void Cancel(ConvItem it)
         {
             if (it.Status == "running") { it.StopReason = "cancel"; Kill(it); return; }
-            if (it.Status == "queued") { it.Status = "cancelled"; it.StatusText = "Cancelled"; it.Info = ""; Raise(); }
+            if (it.Status == "queued") { it.Status = "cancelled"; it.StatusText = "Cancelled"; it.Info = ""; SaveSoon(); Raise(); }
         }
 
         static void Kill(ConvItem it) { ChildProc p = it.Proc; if (p == null) return; try { p.Kill(); } catch (Exception ex) { Log.Write("Convert: " + ex.Message, "warn"); } }
@@ -1655,6 +1792,7 @@ namespace SOURDOH
         // stops everything and waits a moment, so that no unfinished files stay behind
         public static void StopAllForExit()
         {
+            Save(); _keep = false;   // as the list is now: what gets stopped here is offered again the next time
             foreach (ConvItem it in Items.Where(i => i.Status == "queued").ToList()) it.Status = "cancelled";
             foreach (ConvItem it in Items.Where(i => i.Status == "running").ToList()) { it.StopReason = "cancel"; Kill(it); }
             for (int i = 0; i < 60 && Thread.VolatileRead(ref _threads) > 0; i++) Thread.Sleep(50);
@@ -1789,7 +1927,7 @@ namespace SOURDOH
         // gives the finished file its name and removes the original when asked to
         static string Finish(ConvItem it, Hash o, string temp, bool cut)
         {
-            if (it.Target.Family == "jpg" && it.Probe.VCodec == "mjpeg" && o.B("KeepMeta")) JpegExif.Copy(it.Path, temp);
+            if (it.Target.Kind == "image") PhotoDetails.Carry(it.Probe, o, it.Target, temp);
             string want = it.Output;
             try
             {
@@ -1857,7 +1995,9 @@ namespace SOURDOH
             if (string.IsNullOrEmpty(err) || err.Trim().Length == 0) return null;
             if (err.Contains("No space left on device")) return "The disk is full" + (outDir != null ? " (" + System.IO.Path.GetPathRoot(outDir) + ")." : ".");
             if (source != null && !File.Exists(source)) return "The source file was moved or deleted.";
-            List<string> lines = err.Split('\n').Select(CleanLine).Where(l => l.Length > 0).ToList();
+            // the AV1 encoder tells its version and settings there, whatever happens
+            List<string> lines = err.Split('\n').Select(CleanLine).Where(l => l.Length > 0 && !Regex.IsMatch(l, @"^Svt\[(info|warn)\]")).ToList();
+            if (lines.Count == 0) return null;
             if (lines.Any(l => l.Contains("Permission denied"))) return outDir != null ? "SOURDOH isn't allowed to write to " + outDir + ". Pick another output folder." : "Access was denied.";
             if (lines.Any(l => l.Contains("moov atom not found")) || (lines.Any(l => l.StartsWith("Error opening input")) && lines.Any(l => l.Contains("Invalid data found")))) return "The source file is damaged or incomplete.";
             // the first line says what happened, later ones only that everything stopped
@@ -1878,7 +2018,7 @@ namespace SOURDOH
             }
             else if (status == "cancelled") { it.StatusText = "Cancelled"; it.Progress = 0; it.Info = ""; }
             else { it.StatusText = "Failed"; it.Progress = 0; it.Info = error; }
-            Raise();
+            SaveSoon(); Raise();
             Action<ConvItem> f = Finished; if (f != null) f(it);
             Pump();
         }
@@ -1891,47 +2031,145 @@ namespace SOURDOH
         }
     }
 
-    // FFmpeg drops a photo's camera details (date, place, lens) when it writes a JPEG; this carries them over
-    static class JpegExif
+    // What FFmpeg drops when it writes a photo: the camera details (date, place, lens) in JPEG and WebP, and the colour profile in WebP.
+    // Without its profile, a wide-gamut photo (every recent iPhone takes them) is shown with dull colours.
+    static class PhotoDetails
     {
-        public static void Copy(string from, string to)
+        public static void Carry(ProbeInfo p, Hash o, ConvTarget t, string file)
         {
+            bool keep = o.B("KeepMeta"), jpg = t.Family == "jpg", png = t.Family == "png", webp = t.Family == "webp";
+            bool exif = keep && p.HasExif && (jpg || webp), icc = p.HasIcc && !(p.Hdr && o.S("Tonemap") != "off") && (webp || (!keep && (jpg || png)));   // leaving out the details takes the profile with them
+            if (!exif && !icc) return;
+            string side = file + ".side.png";
             try
             {
-                byte[] e = Read(from); if (e == null) return;
-                byte[] d = File.ReadAllBytes(to); if (d.Length < 4 || d[0] != 0xFF || d[1] != 0xD8) return;
-                using (FileStream s = new FileStream(to, FileMode.Create, FileAccess.Write))
-                {
-                    s.Write(d, 0, 2);
-                    s.WriteByte(0xFF); s.WriteByte(0xE1); s.WriteByte((byte)((e.Length + 2) >> 8)); s.WriteByte((byte)(e.Length + 2));
-                    s.Write(e, 0, e.Length); s.Write(d, 2, d.Length - 2);
-                }
+                // as a PNG of one pixel, FFmpeg hands over both from any kind of photo in the same form
+                string src = p.Group >= 0 ? "[0:g:" + p.Group + "]" : "[0:" + p.VIndex + "]";
+                RunResult r = ChildProc.Run(Tools.Ffmpeg, new[] { "-v", "error", "-nostdin", "-y", "-i", p.Path, "-filter_complex", src + "scale=1:1,format=rgb24[o]", "-map", "[o]", "-frames:v", "1", "-update", "1", side }, 60000);
+                if (r.ExitCode != 0 || !File.Exists(side)) { Log.Write("Photo details of " + p.Path + " couldn't be read: " + U.Trunc(r.StdErr.Trim(), 200), "warn"); return; }
+                byte[] e = exif ? Upright(PngChunk(side, "eXIf")) : null, c = icc ? Profile(PngChunk(side, "iCCP")) : null;
+                if (e == null && c == null) return;
+                byte[] d = File.ReadAllBytes(file), n = webp ? WebP(d, c, e) : png ? Png(d, c) : Jpeg(d, c, e);
+                if (n != null) File.WriteAllBytes(file, n);
             }
-            catch (Exception ex) { Log.Write("Camera details weren't copied: " + ex.Message, "warn"); }
+            catch (Exception ex) { Log.Write("Photo details weren't carried over: " + ex.Message, "warn"); }
+            finally { U.TryDelete(side); }
         }
 
-        // the Exif block, with the picture marked upright (FFmpeg already turned it) and without the old thumbnail
-        internal static byte[] Read(string file)
+        static long Get(byte[] b, int at, int size, bool le) { long v = 0; for (int i = 0; i < size; i++) v = v << 8 | b[le ? at + size - 1 - i : at + i]; return v; }
+        static void Put(Stream s, long v, int size, bool le) { for (int i = 0; i < size; i++) s.WriteByte((byte)(v >> 8 * (le ? i : size - 1 - i))); }
+
+        internal static byte[] PngChunk(string file, string type)
         {
-            using (BinaryReader r = new BinaryReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
+            byte[] d = File.ReadAllBytes(file);
+            for (int i = 8; i + 12 <= d.Length; )
             {
-                if (r.ReadByte() != 0xFF || r.ReadByte() != 0xD8) return null;
-                while (r.BaseStream.Position < r.BaseStream.Length - 4)
-                {
-                    if (r.ReadByte() != 0xFF) return null;
-                    int m = r.ReadByte(); if (m == 0xDA || m == 0xD9) return null;
-                    int n = (r.ReadByte() << 8 | r.ReadByte()) - 2; if (n < 0) return null;
-                    byte[] b = r.ReadBytes(n); if (b.Length < n) return null;
-                    if (m != 0xE1 || n < 20 || Encoding.ASCII.GetString(b, 0, 4) != "Exif") continue;
-                    bool le = b[6] == 'I'; int ifd = (int)Get(b, 10, 4, le) + 6; if (ifd < 14 || ifd + 2 > n) return null;
-                    int count = (int)Get(b, ifd, 2, le), next = ifd + 2 + count * 12; if (next + 4 > n) return null;
-                    for (int i = 0; i < count; i++) { int t = ifd + 2 + i * 12; if (Get(b, t, 2, le) == 0x112) { b[t + 8] = (byte)(le ? 1 : 0); b[t + 9] = (byte)(le ? 0 : 1); } }
-                    for (int i = 0; i < 4; i++) b[next + i] = 0;
-                    return b;
-                }
+                int n = (int)Get(d, i, 4, false); if (n < 0 || n > d.Length - i - 12) return null;
+                if (Encoding.ASCII.GetString(d, i + 4, 4) == type) return d.Skip(i + 8).Take(n).ToArray();
+                i += n + 12;
             }
             return null;
         }
-        static long Get(byte[] b, int at, int size, bool le) { long v = 0; for (int i = 0; i < size; i++) v = v << 8 | b[le ? at + size - 1 - i : at + i]; return v; }
+
+        // iCCP is a name, a zero, the method and the packed profile
+        static byte[] Profile(byte[] b)
+        {
+            int z = b == null ? -1 : Array.IndexOf(b, (byte)0); if (z < 0 || z + 8 > b.Length) return null;
+            using (MemoryStream to = new MemoryStream())
+            {
+                using (var un = new System.IO.Compression.DeflateStream(new MemoryStream(b, z + 4, b.Length - z - 4), System.IO.Compression.CompressionMode.Decompress)) un.CopyTo(to);
+                return to.Length < 128 ? null : to.ToArray();
+            }
+        }
+
+        // the Exif block, with the picture marked upright (FFmpeg already turned it) and without the old thumbnail; null when it makes no sense
+        internal static byte[] Upright(byte[] b)
+        {
+            if (b == null || b.Length < 14 || (b[0] != 'I' && b[0] != 'M')) return null;
+            bool le = b[0] == 'I'; long ifd = Get(b, 4, 4, le); if (ifd < 8 || ifd + 2 > b.Length) return null;
+            int at = (int)ifd, count = (int)Get(b, at, 2, le), next = at + 2 + count * 12; if (next + 4 > b.Length) return null;
+            for (int i = 0; i < count; i++) { int t = at + 2 + i * 12; if (Get(b, t, 2, le) == 0x112) { b[t + 8] = (byte)(le ? 1 : 0); b[t + 9] = (byte)(le ? 0 : 1); } }
+            for (int i = 0; i < 4; i++) b[next + i] = 0;
+            return b;
+        }
+
+        internal static byte[] Jpeg(byte[] d, byte[] icc, byte[] exif)
+        {
+            if (d.Length < 4 || d[0] != 0xFF || d[1] != 0xD8) return null;
+            using (MemoryStream s = new MemoryStream())
+            {
+                s.Write(d, 0, 2);
+                if (exif != null && exif.Length + 8 <= 65535) Segment(s, 0xE1, "Exif\0\0", exif, 0, exif.Length);
+                // a segment holds 64 KB: bigger profiles are cut into numbered parts
+                const int part = 65519; int parts = icc == null ? 0 : (icc.Length + part - 1) / part;
+                for (int i = 0; i < parts && parts < 256; i++) Segment(s, 0xE2, "ICC_PROFILE\0" + (char)(i + 1) + (char)parts, icc, i * part, Math.Min(part, icc.Length - i * part));
+                s.Write(d, 2, d.Length - 2);
+                return s.ToArray();
+            }
+        }
+
+        static void Segment(Stream s, byte marker, string head, byte[] b, int from, int n)
+        {
+            s.WriteByte(0xFF); s.WriteByte(marker); Put(s, head.Length + n + 2, 2, false);
+            foreach (char c in head) s.WriteByte((byte)c);
+            s.Write(b, from, n);
+        }
+
+        // the profile goes right behind the header
+        internal static byte[] Png(byte[] d, byte[] icc)
+        {
+            if (icc == null || d.Length < 33 || d[0] != 0x89) return null;
+            using (MemoryStream body = new MemoryStream())
+            {
+                foreach (char c in "iCCPicc\0\0") body.WriteByte((byte)c);
+                body.WriteByte(0x78); body.WriteByte(0x9C);
+                using (var z = new System.IO.Compression.DeflateStream(body, System.IO.Compression.CompressionMode.Compress, true)) z.Write(icc, 0, icc.Length);
+                uint x = 1, y = 0; foreach (byte b in icc) { x = (x + b) % 65521; y = (y + x) % 65521; }
+                Put(body, y << 16 | x, 4, false);
+                byte[] chunk = body.ToArray(); uint crc = 0xFFFFFFFF;
+                foreach (byte b in chunk) { crc ^= b; for (int k = 0; k < 8; k++) crc = (crc & 1) != 0 ? crc >> 1 ^ 0xEDB88320 : crc >> 1; }
+                using (MemoryStream s = new MemoryStream())
+                {
+                    s.Write(d, 0, 33); Put(s, chunk.Length - 4, 4, false); s.Write(chunk, 0, chunk.Length); Put(s, crc ^ 0xFFFFFFFF, 4, false); s.Write(d, 33, d.Length - 33);
+                    return s.ToArray();
+                }
+            }
+        }
+
+        // WebP is a list of parts; extra ones need the long form, which starts with the size and says what is inside
+        internal static byte[] WebP(byte[] d, byte[] icc, byte[] exif)
+        {
+            if (d.Length < 20 || Encoding.ASCII.GetString(d, 0, 4) != "RIFF" || Encoding.ASCII.GetString(d, 8, 4) != "WEBP") return null;
+            long w = 0, h = 0; int flags = 0;
+            List<int[]> parts = new List<int[]>();
+            for (int i = 12; i + 8 <= d.Length; )
+            {
+                string id = Encoding.ASCII.GetString(d, i, 4); int n = (int)Get(d, i + 4, 4, true), at = i + 8; if (n < 0 || n > d.Length - at) return null;
+                if (id == "VP8X") { flags = d[at] & 0x12; w = Get(d, at + 4, 3, true) + 1; h = Get(d, at + 7, 3, true) + 1; }
+                else
+                {
+                    if (id == "VP8 " && w == 0) { w = Get(d, at + 6, 2, true) & 0x3FFF; h = Get(d, at + 8, 2, true) & 0x3FFF; }
+                    if (id == "VP8L") { long b = Get(d, at + 1, 4, true); if (w == 0) { w = (b & 0x3FFF) + 1; h = (b >> 14 & 0x3FFF) + 1; } if ((b >> 28 & 1) != 0) flags |= 0x10; }
+                    if (id != "ICCP" && id != "EXIF") parts.Add(new[] { i, Math.Min(8 + n + (n & 1), d.Length - i) });
+                }
+                i = at + n + (n & 1);
+            }
+            if (w < 1 || h < 1) return null;
+            using (MemoryStream s = new MemoryStream())
+            {
+                s.Write(d, 0, 12);
+                byte[] head = new byte[10]; head[0] = (byte)(flags | (icc != null ? 0x20 : 0) | (exif != null ? 8 : 0));
+                for (int i = 0; i < 3; i++) { head[4 + i] = (byte)(w - 1 >> 8 * i); head[7 + i] = (byte)(h - 1 >> 8 * i); }
+                Part(s, "VP8X", head);
+                if (icc != null) Part(s, "ICCP", icc);
+                foreach (int[] x in parts) { s.Write(d, x[0], x[1]); if ((s.Length & 1) != 0) s.WriteByte(0); }
+                if (exif != null) Part(s, "EXIF", exif);
+                byte[] r = s.ToArray();
+                for (int i = 0; i < 4; i++) r[4 + i] = (byte)(r.Length - 8 >> 8 * i);
+                return r;
+            }
+        }
+
+        static void Part(Stream s, string id, byte[] b) { foreach (char c in id) s.WriteByte((byte)c); Put(s, b.Length, 4, true); s.Write(b, 0, b.Length); if ((b.Length & 1) != 0) s.WriteByte(0); }
     }
 }

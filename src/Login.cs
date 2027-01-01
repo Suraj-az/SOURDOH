@@ -12,7 +12,7 @@ namespace SOURDOH
     {
         class Entry { public string Text; public int Count; public DateTime At; }
         static readonly Dictionary<string, Entry> Jar = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
-        static readonly TimeSpan Keep = TimeSpan.FromHours(6);
+        static readonly TimeSpan Keep = TimeSpan.FromHours(24);   // downloads may wait for the night (quiet hours)
 
         // short links and old names → the domain whose cookies count
         static readonly Dictionary<string, string> Alias = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {

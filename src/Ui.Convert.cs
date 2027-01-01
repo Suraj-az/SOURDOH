@@ -31,7 +31,7 @@ namespace SOURDOH
         [X] StackPanel pnlCvVideo, pnlRate, pnlQuality, pnlTargetMB, pnlKbps, pnlCvImage, pnlImgQuality, pnlPngLevel, pnlBackground, pnlProres, pnlEncoder, pnlSpeed, pnlCvGif, pnlCvAudio, pnlCvTrack;
         [X] Grid pnlOutFolder;
         [X] TextBox txtTargetMB, txtKbps, txtBackground, txtTrimStart, txtTrimEnd, txtOutFolder, txtSuffix, txtCommand;
-        [X] CheckBox chkTenBit, chkHwDecode, chkFaststart, chkGifLoop, chkWebpLossless, chkKeepMeta, chkDeleteSource, chkSizeScale, chkCvNormalize;
+        [X] CheckBox chkTenBit, chkDeinterlace, chkHwDecode, chkFaststart, chkGifLoop, chkWebpLossless, chkKeepMeta, chkDeleteSource, chkSizeScale, chkCvNormalize;
         [X] UniformGrid segSizes;
         [X] RadioButton rbOutSame, rbOutCustom;
         [X] ItemsControl icNotes;
@@ -87,7 +87,7 @@ namespace SOURDOH
             BindCv(cmbTarget, "Target"); BindCv(cmbEncoder, "Encoder"); BindCv(cmbCvRes, "Res"); BindCv(cmbCvFps, "Fps"); BindCv(cmbCvAudio, "Audio"); BindCv(cmbTonemap, "Tonemap");
             BindCv(cmbProres, "Prores"); BindCv(cmbGifFps, "GifFps"); BindCv(cmbGifWidth, "GifWidth"); BindCv(cmbImgResize, "ImgResize"); BindCv(cmbConflict, "Conflict");
             cmbCvAudioQ.SelectionChanged += (s, e) => { if (_cvLoading) return; Cv[_audioQKey] = Cb.Val(cmbCvAudioQ); CvChanged(); };
-            foreach (var kv in new Dictionary<CheckBox, string> { { chkTenBit, "TenBit" }, { chkHwDecode, "HwDecode" }, { chkFaststart, "Faststart" }, { chkGifLoop, "GifLoop" }, { chkCvNormalize, "Normalize" },
+            foreach (var kv in new Dictionary<CheckBox, string> { { chkTenBit, "TenBit" }, { chkDeinterlace, "Deinterlace" }, { chkHwDecode, "HwDecode" }, { chkFaststart, "Faststart" }, { chkGifLoop, "GifLoop" }, { chkCvNormalize, "Normalize" },
                      { chkWebpLossless, "WebpLossless" }, { chkKeepMeta, "KeepMeta" }, { chkDeleteSource, "DeleteSource" }, { chkSizeScale, "SizeAutoScale" } })
             {
                 CheckBox c = kv.Key; string key = kv.Value;
@@ -236,7 +236,7 @@ namespace SOURDOH
             Cb.Sel(cmbTarget, c.S("Target")); Cb.Sel(cmbEncoder, c.S("Encoder")); Cb.Sel(cmbCvRes, c.S("Res")); Cb.Sel(cmbCvFps, c.S("Fps")); Cb.Sel(cmbCvAudio, c.S("Audio"));
             Cb.Sel(cmbTonemap, c.S("Tonemap")); Cb.Sel(cmbProres, c.S("Prores")); Cb.Sel(cmbGifFps, c.I("GifFps", 15).ToString()); Cb.Sel(cmbGifWidth, c.S("GifWidth"));
             Cb.Sel(cmbImgResize, c.S("ImgResize")); Cb.Sel(cmbConflict, c.S("Conflict"));
-            chkTenBit.IsChecked = c.B("TenBit"); chkHwDecode.IsChecked = c.B("HwDecode"); chkFaststart.IsChecked = c.B("Faststart"); chkGifLoop.IsChecked = c.B("GifLoop"); chkCvNormalize.IsChecked = c.B("Normalize");
+            chkTenBit.IsChecked = c.B("TenBit"); chkDeinterlace.IsChecked = c.B("Deinterlace"); chkHwDecode.IsChecked = c.B("HwDecode"); chkFaststart.IsChecked = c.B("Faststart"); chkGifLoop.IsChecked = c.B("GifLoop"); chkCvNormalize.IsChecked = c.B("Normalize");
             chkWebpLossless.IsChecked = c.B("WebpLossless"); chkKeepMeta.IsChecked = c.B("KeepMeta"); chkDeleteSource.IsChecked = c.B("DeleteSource"); chkSizeScale.IsChecked = c.B("SizeAutoScale");
             txtTargetMB.Text = U.F(c.D("TargetMB", 25)); SyncSizePicks(); txtKbps.Text = U.F(c.D("Kbps", 4000)); txtBackground.Text = c.S("Background");
             txtTrimStart.Text = c.S("TrimStart"); txtTrimEnd.Text = c.S("TrimEnd"); txtOutFolder.Text = c.S("OutFolder"); txtSuffix.Text = c.S("Suffix");
@@ -871,7 +871,7 @@ namespace SOURDOH
                 AnView v = new AnView { O = o, Target = Targets.Get(o.S("Target")) };
                 foreach (ConvItem it in items) v.Rows.Add(new AnRow { Item = it, Probe = it.Probe, M = it.Measured });
                 HashSet<string> reserved = new HashSet<string>(Converter.Items.Where(i => (i.Status == "queued" || i.Status == "running") && i.Output != null).Select(i => i.Output.ToLowerInvariant()));
-                int parallel = Conf.S.H("Performance").I("CvParallel", 1);
+                int parallel = Converter.AtOnce(v.Target.Kind == "image");
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     try { v.Fill(reserved, parallel); }

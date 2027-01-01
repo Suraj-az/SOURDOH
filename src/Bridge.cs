@@ -58,6 +58,8 @@ namespace SOURDOH
                 TcpListener l = new TcpListener(IPAddress.Loopback, Port);
                 l.ExclusiveAddressUse = true;
                 l.Start(64);
+                // .NET lets every program started from here inherit the port: after an update, the new SOURDOH found it taken by itself and the extension got no answer
+                N.SetHandleInformation(l.Server.Handle, 1, 0);
                 _listener = l; Error = null;
                 _thread = new Thread(() => Loop(l)) { IsBackground = true, Name = "bridge" };
                 _thread.Start();
@@ -123,7 +125,7 @@ namespace SOURDOH
         {
             if (UiThread.IsUi) { a(); return; }
             Exception err = null;
-            DispatcherOperation op = UiThread.D.BeginInvoke(new Action(() => { try { a(); } catch (Exception ex) { err = ex; } }), DispatcherPriority.Normal);
+            DispatcherOperation op = UiThread.D.BeginInvoke(new Action(() => { try { if (Ipc.Closing) throw new TimeoutException("SOURDOH is closing."); a(); } catch (Exception ex) { err = ex; } }), DispatcherPriority.Normal);
             if (op.Wait(TimeSpan.FromSeconds(10)) != DispatcherOperationStatus.Completed)
             {
                 if (op.Abort()) throw new TimeoutException("SOURDOH is busy. Try again in a moment.");
@@ -250,6 +252,45 @@ namespace SOURDOH
             return IsTrusted(origin);
         }
 
+        // The port belongs to the whole PC: with two people signed in, the browser of one would hand its links and logins to the SOURDOH of the other.
+        static bool OtherUser(TcpClient c)
+        {
+            try
+            {
+                int from = ((IPEndPoint)c.Client.RemoteEndPoint).Port, to = ((IPEndPoint)c.Client.LocalEndPoint).Port, theirs, mine, pid = ClientPid(from, to);
+                if (pid <= 0 || !N.ProcessIdToSessionId(pid, out theirs) || !N.ProcessIdToSessionId(System.Diagnostics.Process.GetCurrentProcess().Id, out mine) || theirs == mine) return false;
+                Log.Write("Bridge: a request from another user of this PC was turned away", "warn");
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // the program at the other end of a connection on this PC, 0 = unknown
+        internal static int ClientPid(int from, int to)
+        {
+            int size = 0; N.GetExtendedTcpTable(IntPtr.Zero, ref size, false, 2, 4, 0);   // IPv4, connections with their process
+            for (int again = 0; again < 4; again++)
+            {
+                size += 4096;
+                IntPtr mem = System.Runtime.InteropServices.Marshal.AllocHGlobal(size);
+                try
+                {
+                    uint e = N.GetExtendedTcpTable(mem, ref size, false, 2, 4, 0);
+                    if (e == 122) continue;   // it grew meanwhile
+                    if (e != 0) return 0;
+                    int n = System.Runtime.InteropServices.Marshal.ReadInt32(mem);
+                    for (int i = 0; i < n; i++)
+                    {
+                        int row = 4 + i * 24, lp = System.Runtime.InteropServices.Marshal.ReadInt32(mem, row + 8), rp = System.Runtime.InteropServices.Marshal.ReadInt32(mem, row + 16);
+                        if (((lp & 0xFF) << 8 | lp >> 8 & 0xFF) == from && ((rp & 0xFF) << 8 | rp >> 8 & 0xFF) == to) return System.Runtime.InteropServices.Marshal.ReadInt32(mem, row + 20);
+                    }
+                    return 0;
+                }
+                finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(mem); }
+            }
+            return 0;
+        }
+
         static void Handle(TcpClient c)
         {
             c.SendTimeout = 10000;
@@ -257,7 +298,7 @@ namespace SOURDOH
             Req r;
             try { r = Read(c.Client, s); }
             catch (IOException) { return; }   // too slow, or gone
-            if (r == null) return;
+            if (r == null || OtherUser(c)) return;
             if (r.Bad != 0)
             {
                 Send(s, r.Bad, null, new Hash { { "ok", false }, { "error", r.Bad == 413 ? "That request is too big." : "bad request" } });
@@ -293,6 +334,7 @@ namespace SOURDOH
             Hash res;
             try { res = Route(r, body, ext); }
             catch (Exception ex) { res = new Hash { { "ok", false }, { "error", ex.Message } }; }
+            if (Ipc.Closing && res != null && !res.B("ok")) return;   // the queue is already saved. Without an answer the extension starts SOURDOH again and sends the link there
             if (res == null) { Send(s, 404, corsOrigin, new Hash { { "ok", false }, { "error", "not found" } }); return; }
             Send(s, 200, corsOrigin, res);
         }
@@ -383,7 +425,7 @@ namespace SOURDOH
                 {
                     List<DlJob> line = Downloads.Jobs.Where(x => x.Status == "queued").OrderBy(x => x.Order).ThenBy(x => x.Added).ToList();
                     // what is being downloaded is nobody's business but the approved extension's: anyone else sees progress without names
-                    List<object> l = Downloads.Jobs.Take(30).Select(j => (object)new Hash {
+                    List<object> l = Downloads.Jobs.Where((x, i) => i < 30 || x.Status == "running" || (line.Count > 0 && x == line[0])).Select(j => (object)new Hash {
                         { "id", j.Id }, { "title", named ? j.DisplayTitle : "Reload the SOURDOH extension to see the name" }, { "status", j.Status }, { "statusText", j.StatusText }, { "place", line.IndexOf(j) + 1 }, { "progress", Math.Round(j.Progress, 1) },
                         { "speed", j.SpeedText }, { "eta", j.EtaText }, { "info", named ? j.Info : "" }, { "error", named ? j.Error : "" }, { "sub", named ? j.Sub : "" } }).ToList();
                     double p; string sum = Downloads.Summary(out p), k, a;

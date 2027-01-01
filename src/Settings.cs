@@ -64,7 +64,7 @@ namespace SOURDOH
     {
         public static Hash S = Defaults();
         public const string DefaultTemplate = "%(title).150B.%(ext)s";
-        public static string Template { get { string t = S.H("Download").S("Template").Trim(); return t.Length == 0 ? DefaultTemplate : t; } }
+        public static string Template { get { string t = S.H("Download").S("Template").Trim(); return t.Length == 0 ? DefaultTemplate : t.Contains("%(ext)") ? t : t + ".%(ext)s"; } }   // FFmpeg needs the ending
         public static event Action Saved;
         static System.Windows.Threading.DispatcherTimer _saveTimer;
 
@@ -89,7 +89,7 @@ namespace SOURDOH
                 { "General", new Hash {
                     { "StartWithWindows", false }, { "StartHidden", true }, { "ExplorerMenu", false }, { "CloseToTray", true }, { "MinimizeToTray", false },
                     { "ReleaseMemory", true }, { "ClipboardWatch", false }, { "ClipboardAction", "notify" }, { "ClipboardAnySite", false },
-                    { "Notify", "always" }, { "NotifyFailures", true }, { "ConfirmExit", true }, { "AutoUpdateYtdlp", true },
+                    { "Notify", "always" }, { "NotifyFailures", true }, { "ConfirmExit", true }, { "KeepAwake", true }, { "AutoUpdateYtdlp", true },
                     { "ResumeOnStart", false }, { "SingleClickTray", true }, { "TrayHintShown", false } } },
                 { "Download", new Hash {
                     { "Folder", "" }, { "Template", "" }, { "PreferSdr", true }, { "SponsorBlockUi", false }, { "SponsorCats", "sponsor,selfpromo,interaction" }, { "PlaylistFolder", true }, { "PlaylistNumbers", true },
@@ -123,7 +123,7 @@ namespace SOURDOH
                 { "Convert", new Hash {
                     { "Target", "v-h264" }, { "Encoder", "auto" }, { "Quality", 3 }, { "RateMode", "quality" }, { "TargetMB", 25 }, { "SizeAutoScale", true }, { "Kbps", 4000 },
                     { "Speed", 3 }, { "Res", "orig" }, { "Fps", "orig" }, { "Audio", "auto" }, { "TenBit", true }, { "Tonemap", "auto" },
-                    { "HwDecode", false }, { "TrimStart", "" }, { "TrimEnd", "" }, { "KeepMeta", true }, { "Faststart", true },
+                    { "HwDecode", false }, { "TrimStart", "" }, { "TrimEnd", "" }, { "KeepMeta", true }, { "Faststart", true }, { "Deinterlace", true },
                     { "Prores", "hq" }, { "GifFps", 15 }, { "GifWidth", "480" }, { "GifLoop", true },
                     { "Mp3", "v0" }, { "Aac", "256" }, { "Opus", "160" }, { "Flac", 5 }, { "Wav", "16" },
                     { "ImgQuality", 90 }, { "ImgResize", "orig" }, { "PngLevel", 6 }, { "WebpLossless", false }, { "Background", "#FFFFFF" },
@@ -377,6 +377,32 @@ namespace SOURDOH
             list.RemoveAll(o => o is Hash && ((Hash)o).S("Id") == id);
             if (Conf.S.H("Download").S("DefaultPreset") == id) Conf.S.H("Download")["DefaultPreset"] = "mp4";
             Conf.Save();
+        }
+
+        public static string Section(Hash o)
+        {
+            string a = o.S("SectionStart").Trim(), b = o.S("SectionEnd").Trim(), mode = o.S("Mode");
+            return mode == "thumb" || mode == "subs" || a.Length + b.Length == 0 ? "" : (a.Length > 0 ? a : "0") + "-" + (b.Length > 0 ? b : "end");
+        }
+
+        // what Describe leaves out and still makes another file: two downloads are the same when both agree
+        public static string Extras(Hash o)
+        {
+            string mode = o.S("Mode"), part = Section(o); List<string> l = new List<string>();
+            if (mode == "thumb" || mode == "subs") return "";
+            if (part.Length > 0) l.Add("section " + part);
+            if (mode == "audio") { if (o.B("Normalize")) l.Add("loudness"); }
+            else
+            {
+                if (o.S("MaxFps") == "30" || o.S("MaxFps") == "60") l.Add(o.S("MaxFps") + " fps");
+                bool inside = o.B("EmbedSubs") && mode == "video", beside = o.B("WriteSubs");
+                if (inside || beside) l.Add("subtitles " + (inside ? "in " : "") + (beside ? o.S("SubFormat") + " " : "") + o.S("SubLangs") + (o.B("AutoSubs") ? " auto" : ""));
+            }
+            if (o.B("SplitChapters")) l.Add("chapters");
+            string sb = Conf.S.H("Download").B("SponsorBlockUi") ? o.S("SponsorBlock") : ""; if (sb == "mark" || sb == "remove") l.Add("sponsors " + sb);
+            if (o.B("WriteDescription")) l.Add("description");
+            if (o.B("WriteInfoJson")) l.Add("info");
+            return string.Join(", ", l);
         }
 
         // one-line description of what a set of options downloads

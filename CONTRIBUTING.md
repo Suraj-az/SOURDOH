@@ -37,7 +37,7 @@ SOURDOH.exe --screenshot <folder>
 
 1. Set the version in `src\Program.cs` (both attributes) and `extension\manifest.json`, and write the changelog.
 2. Run `tools\fetch-deps.ps1`, then `tools\build-setup.ps1`. This makes `dist\SOURDOHSetup-<version>.exe`: SOURDOH.exe with yt-dlp, FFmpeg and Deno packed behind it.
-3. Sign it: `tools\sign-update.ps1 -Setup dist\SOURDOHSetup-1.0.1.exe -Key <key file>`. This writes `sourdoh-update.txt`.
+3. Sign it: `tools\sign-update.ps1 -Setup dist\SOURDOHSetup-1.0.2.exe -Key <key file>`. This writes `sourdoh-update.txt`.
 4. Make a release with the tag `v<version>` and upload both files. Installed copies find it within a day.
 
 `tools\new-update-key.ps1` makes the signing key, once. Keep the key file and its passphrase outside this folder, with a backup. Without them nobody can publish an update that installed copies accept.

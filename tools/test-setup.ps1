@@ -198,12 +198,13 @@ public static class W {
                 OldTool "$inst\bin\yt-dlp.exe" '2099.1.2'; Remove-Item "$inst\bin\ffprobe.exe"
                 New-Item -ItemType Directory -Force $d | Out-Null
                 $s = Json "$d\settings.json"; if (-not $s) { $s = [pscustomobject]@{} }
-                $s | Add-Member Updates ([pscustomobject]@{ Auto = $true; Install = $true }) -Force; $s | Add-Member UI ([pscustomobject]@{ DarkTheme = 'oled' }) -Force
+                $s | Add-Member Updates ([pscustomobject]@{ Auto = $true; Install = $true }) -Force; $s | Add-Member Bridge ([pscustomobject]@{ Port = $port + 1 }) -Force; $s | Add-Member UI ([pscustomobject]@{ DarkTheme = 'oled' }) -Force
                 [IO.File]::WriteAllText("$d\settings.json", ($s | ConvertTo-Json -Depth 9))
                 Start-Process $run -ArgumentList '--tray'
                 Check 'it finds, checks and installs the new version by itself' (Till 75 { (Get-Item $run -ErrorAction SilentlyContinue).VersionInfo.FileVersion -eq "$v2.0" })
                 Check 'and starts it again, once' (Till 20 { @(Apps $run).Count -eq 1 -and @(Mine | Where-Object { $_.ExecutablePath -like '*\update\*' }).Count -eq 0 })
                 Check 'the new version knows it was updated' (Till 15 { $u = (Json "$d\settings.json").Updates; $u -and $u.Pending -eq '' -and $u.Last })
+                Check 'the new version answers the browser extension' (Till 15 { try { (Invoke-RestMethod "http://127.0.0.1:$($port + 1)/api/ping" -TimeoutSec 3).version -like "$v2*" } catch { $false } })
                 Start-Sleep 2; $null = Run $run '--exit'; $null = Till 15 { @(Apps $run).Count -eq 0 }
                 Check 'the settings stayed' ((Json "$d\settings.json").UI.DarkTheme -eq 'oled')
                 Check 'Windows lists the new version' ((Val "$reg\Uninstall\SOURDOH" DisplayVersion) -eq $v2)

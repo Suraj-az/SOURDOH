@@ -83,6 +83,10 @@ namespace SOURDOH
                 new[] { "cover.jpg", "-f", "lavfi", "-i", "testsrc2=s=300x300", "-frames:v", "1", "-update", "1" },
                 new[] { "alpha.png", "-f", "lavfi", "-i", "color=c=0x000000@0.0:s=641x481,format=rgba", "-frames:v", "1", "-update", "1" },
                 new[] { "deep.png", "-f", "lavfi", "-i", "testsrc2=s=300x200,format=rgb48be", "-frames:v", "1", "-update", "1" },
+                new[] { "p3.jpg", "-f", "lavfi", "-i", "color=c=0xE62828:s=300x300", "-vf", "format=gbrp,setparams=color_primaries=smpte432:color_trc=iec61966-2-1,iccgen,format=yuvj444p", "-frames:v", "1", "-update", "1" },
+                new[] { "tv.mpg", "-f", "lavfi", "-i", "testsrc2=s=720x576:r=50:d=2", "-vf", "interlace=scan=tff:lowpass=0,setfield=tff", "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-b:v", "6M" },
+                new[] { "film.mpg", "-f", "lavfi", "-i", "testsrc2=s=720x576:r=50:d=2", "-vf", "interlace=scan=tff:lowpass=0,bwdif=mode=send_frame:deint=all,setfield=tff", "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-b:v", "6M" },
+                new[] { "apple.mov", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=10:d=1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-movflags", "use_metadata_tags", "-metadata", "com.apple.quicktime.location.ISO6709=+41.9+012.4/" },
                 new[] { "anim.gif", "-f", "lavfi", "-i", "testsrc2=s=160x120:r=10:d=1" },
                 new[] { "short.mp4", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=0.1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p" },
                 new[] { "long.mp4", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=60", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p" } };
@@ -93,7 +97,7 @@ namespace SOURDOH
             ff(new[] { "-i", S("base.mp4"), "-i", S("s.srt"), "-map", "0", "-map", "1", "-c", "copy", "-c:s", "mov_text", "-timecode", "01:00:00:00", S("camera.mov") });
             ff(new[] { "-i", S("quiet.wav"), "-i", S("cover.jpg"), "-map", "0", "-map", "1", "-c:a", "flac", "-c:v", "copy", "-disposition:v", "attached_pic", "-metadata", "title=Söng", S("cover.flac") });
             RunResult piped = ChildProc.Run(Tools.Ffmpeg, new[] { "-v", "error", "-y", "-i", S("base.mp4"), "-c:v", "libvpx", "-deadline", "realtime", "-c:a", "libopus", "-live", "1", "-f", "webm", S("rec.webm") }, 30000);
-            C2Exif(S("cover.jpg"), S("photo.jpg"));
+            C2Exif(S("cover.jpg"), S("photo.jpg")); C2Exif(S("p3.jpg"), S("phone.jpg"));
             File.Copy(S("base.mp4"), S("50% off 'q' 日本 %03d.mp4"), true);
             File.Copy(S("cover.jpg"), S("it's [1] %d é.jpg"), true);
             File.WriteAllBytes(S("broken.mp4"), File.ReadAllBytes(S("base.mp4")).Take(3000).ToArray());
@@ -133,6 +137,19 @@ namespace SOURDOH
             add("odd picture names", "it's [1] %d é.jpg", new object[] { "Target", "i-png" }, p => C2All(p, "size", p.W == 300), null);
             add("a turned photo keeps its shape", "photo.jpg", new object[] { "Target", "i-jpg", "ImgResize", "50%" }, p => C2All(p, "size", p.W == 75 && p.H == 150, "rotation", p.Rotation == 0, "camera details", p.HasExif), null);
             add("camera details are removed when asked", "photo.jpg", new object[] { "Target", "i-png", "KeepMeta", false }, p => C2All(p, "camera details", !p.HasExif, "size", p.W == 150 && p.H == 300), null);
+            foreach (string f in new[] { "jpg", "webp", "png" })
+            {
+                add("a phone photo keeps its colour profile and details: " + f, "phone.jpg", new object[] { "Target", "i-" + f }, p => C2All(p, "profile", p.HasIcc, "details", p.HasExif, "size", p.W == 150 && p.H == 300, "readable", C2Pixel(p.Path) != "?"), null);
+                add("without its details, a photo still keeps its colour profile: " + f, "phone.jpg", new object[] { "Target", "i-" + f, "KeepMeta", false }, p => C2All(p, "profile", p.HasIcc, "details", !p.HasExif, "size", p.W == 150 && p.H == 300), null);
+            }
+            add("lossless WebP with a profile", "phone.jpg", new object[] { "Target", "i-webp", "WebpLossless", true, "ImgResize", "50%" }, p => C2All(p, "profile", p.HasIcc, "details", p.HasExif, "size", p.W == 75 && p.H == 150), null);
+            add("WebP keeps transparency", "alpha.png", new object[] { "Target", "i-webp" }, p => C2All(p, "alpha", p.HasAlpha, "size", p.W == 641 && p.H == 481), null);
+            add("AVIF says which colours it has", "phone.jpg", new object[] { "Target", "i-avif" }, p => C2All(p, "tags", p.Primaries == "smpte432" && p.Transfer == "iec61966-2-1", "size", p.W == 150 && p.H == 300), null);
+            add("TV recording loses its stripes", "tv.mpg", new object[] { "Target", "v-h264" }, p => { double s = C2Striped(p.Path); return s < 0.1 && Math.Abs(p.Fps - 25) < 0.01 ? "" : U.F(s * 100) + "% striped, " + U.F(p.Fps) + " fps"; }, null);
+            add("TV recording to ProRes, smaller", "tv.mpg", new object[] { "Target", "v-prores", "Res", "480" }, p => { double s = C2Striped(p.Path); return s < 0.1 ? "" : U.F(s * 100) + "% striped"; }, null);
+            add("stripes stay when asked", "tv.mpg", new object[] { "Target", "v-h264", "Deinterlace", false }, p => { double s = C2Striped(p.Path); return s > 0.9 ? "" : U.F(s * 100) + "% striped"; }, null);
+            foreach (string f in new[] { "v-h264", "r-mp4" }) add("an iPhone video keeps its place: " + f, "apple.mov", new object[] { "Target", f }, p => C2Place(p.Path), null);
+            add("the place goes when asked", "apple.mov", new object[] { "Target", "v-h264", "KeepMeta", false }, p => C2Place(p.Path) != "" ? "" : "still there", null);
             add("AVIF keeps transparency", "alpha.png", new object[] { "Target", "i-avif" }, p => C2All(p, "alpha", p.HasAlpha, "size", p.W == 641 && p.H == 481), null);
             add("transparency is filled with the colour", "alpha.png", new object[] { "Target", "i-bmp", "Background", "#30A050" }, p => C2All(p, "alpha", p.HasAlpha), null);
             add("fill colour in JPEG", "alpha.png", new object[] { "Target", "i-jpg", "Background", "#FFFFFF" }, p => { string px = C2Pixel(p.Path); return C2Near(px, 255, 255, 255, 2) ? "" : px; }, null);
@@ -236,6 +253,62 @@ namespace SOURDOH
                 Encoders.Reset();
             }
             C2Texts(S, O);
+            C2Lists(S, O);
+        }
+
+        // the share of pictures made of two halves
+        static double C2Striped(string file)
+        {
+            MatchCollection m = Regex.Matches(ChildProc.Run(Tools.Ffmpeg, new[] { "-hide_banner", "-nostats", "-i", file, "-vf", "idet", "-f", "null", "-" }, 30000).StdErr, @"Multi frame detection: TFF:\s*(\d+) BFF:\s*(\d+) Progressive:\s*(\d+)");
+            if (m.Count == 0) return -1;
+            GroupCollection g = m[m.Count - 1].Groups; double half = U.ToNum(g[1].Value) + U.ToNum(g[2].Value);
+            return half / Math.Max(1, half + U.ToNum(g[3].Value));
+        }
+
+        static string C2Place(string file)
+        {
+            string r = ChildProc.Run(Tools.Ffprobe, new[] { "-v", "error", "-show_entries", "format_tags=location", "-of", "csv=p=0", file }, 20000).StdOut.Trim();
+            return r.StartsWith("+41.9") ? "" : "place: " + r;
+        }
+
+        // photos side by side, in order, and the list after a restart
+        static void C2Lists(Func<string, string> S, Func<object[], Hash> O)
+        {
+            string e; Hash perf = Conf.S.H("Performance"); object par = perf["CvParallel"], cap = perf["CvCpuCap"], file = AppPaths.ConvertQueueFile;
+            try
+            {
+                Check("a film in a file marked as interlaced is left alone", !Probe.Run(S("film.mpg"), out e).Interlaced && Probe.Run(S("tv.mpg"), out e).Interlaced);
+                perf["CvParallel"] = 1; perf["CvCpuCap"] = 0; Converter.Items.Clear();
+                int slots = Converter.AtOnce(true);
+                List<ConvItem> ph = Enumerable.Range(0, 12).Select(i => C2Item(S("deep.png"))).ToList(); ConvItem v = C2Item(S("base.mp4")), after = C2Item(S("deep.png"));
+                int most = 0; bool mixed = false; Action look = () => { most = Math.Max(most, Converter.Running); mixed |= Converter.Running > 1 && v.Status == "running"; };
+                Converter.Changed += look;
+                Converter.Queue(ph, O(new object[] { "Target", "i-avif", "Suffix", " many" })); Converter.Queue(new[] { v }, O(new object[] { "Target", "v-h264", "Suffix", " behind" })); Converter.Queue(new[] { after }, O(new object[] { "Target", "i-avif", "Suffix", " last" }));
+                PumpUntil(() => Converter.Items.All(C2Ended), 60000); Converter.Changed -= look;
+                Check("photos are converted several at once, a video never beside them", most == Math.Min(12, slots) && (slots > 1 || Environment.ProcessorCount < 4) && !mixed && Converter.Items.All(i => i.Status == "done"), "at most " + most + " of " + slots + ", mixed: " + mixed);
+                perf["CvCpuCap"] = 50; Check("with a CPU limit, only as many as the user chose", Converter.AtOnce(true) == 1); perf["CvCpuCap"] = 0;
+
+                // the list after a restart
+                AppPaths.ConvertQueueFile = Path.Combine(AppPaths.Data, "convert-test.json");
+                Converter.Items.Clear(); Converter.Load(false);
+                Hash o = O(new object[] { "Target", "v-hevc", "Suffix", " again", "Res", "240" });
+                ConvItem wait = C2Item(S("base.mp4")), idle = C2Item(S("short.mp4")), done = C2Item(S("odd.mkv")), gone = C2Item(S("ntsc60.mp4")); gone.Path = S("not there.mp4");
+                wait.Options = o; wait.Target = Targets.Get("v-hevc"); wait.Status = "queued"; done.Status = "done";
+                Converter.Save(); Converter.Items.Clear(); Converter.Load(false);
+                PumpUntil(() => Converter.Items.All(i => i.Status != "probing"), 20000);
+                Check("the list is there again after a restart", Converter.Items.Count == 2 && Converter.Items.All(i => i.Status == "ready") && Converter.Items[0].Path == wait.Path && Converter.Items[1].Path == idle.Path, string.Join(", ", Converter.Items.Select(i => i.Name + " " + i.Status)));
+                Converter.Items.Clear(); wait.Status = "queued"; Converter.Items.Add(wait); Converter.Items.Add(idle); Converter.Save(); Converter.Items.Clear(); Converter.Load(true);
+                PumpUntil(() => C2Ended(Converter.Items[0]) && Converter.Items[0].Status != "probing", 30000);
+                ConvItem went = Converter.Items[0]; ProbeInfo wp = went.Status == "done" ? Probe.Run(went.Output, out e) : null;
+                Check("and goes on with its own options when that is wanted", wp != null && wp.VCodec == "hevc" && wp.H == 240 && went.Output.EndsWith(" again.mp4") && Converter.Items[1].Status == "ready", went.Status + " " + went.Info);
+                Converter.Items.Clear(); Converter.Save();
+                Check("an empty list leaves no file", !File.Exists(AppPaths.ConvertQueueFile) && !File.Exists(AppPaths.ConvertQueueFile + ".bak"));
+
+                ConvItem r = new ConvItem { Path = S("base.mp4"), Status = "running" }; Converter.Items.Add(r);
+                bool on = AppCore.WantAwake; r.Suspended = true; bool off = !AppCore.WantAwake; r.Suspended = false; Conf.S.H("General")["KeepAwake"] = false; bool no = !AppCore.WantAwake; Conf.S.H("General")["KeepAwake"] = true;
+                Check("the PC stays awake while something runs, not while it is paused or unwanted", on && off && no);
+            }
+            finally { Converter.Items.Clear(); Converter.Save(); Converter.StopAllForExit(); AppPaths.ConvertQueueFile = (string)file; perf["CvParallel"] = par; perf["CvCpuCap"] = cap; }
         }
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
@@ -267,10 +340,14 @@ namespace SOURDOH
             Check("a target above the source: one clear answer", big.Verdict == "pointless" && has(big, "nothing to compress") && !has(big, "encoding it again makes sense") && big.EstSize < v.Size * 1.2, string.Join(" | ", big.Notes.Select(n => n.Text)));
             Analysis pr = A(v, new object[] { "Target", "v-prores", "RateMode", "size", "TargetMB", 1 });
             Check("editing formats have no size target", pr.Plan.FitBytes == 0 && !has(pr, "Quality at this size") && !pr.Notes.Any(n => n.Text.Contains("under 1 MB")));
+            ProbeInfo fat = new ProbeInfo { Path = S("fat.mkv"), Kind = "video", HasVideo = true, VCodec = "h264", PixFmt = "yuv420p", W = 1920, H = 1080, Fps = 30, Duration = 10, Size = 125000000 }; Hash fo = O(new object[] { "Target", "v-h264" }); Measurement fm = new Measurement { Ok = true, Kbps = 12000, Speed = 5, VideoOnly = true };
+            Analysis f1 = ConvAnalyze.Analyze(fat, fo, Targets.Get("v-h264"), fm, null); fat.Size = 16000000; Analysis f2 = ConvAnalyze.Analyze(fat, fo, Targets.Get("v-h264"), fm, null);
+            Check("the same format again: worth it when it gets much smaller, pointless when not", f1.Verdict == "good" && has(f1, "much smaller") && f2.Verdict == "pointless", f1.Verdict + " / " + f2.Verdict);
             Check("GIF → MP4 has no false warning", A(gif, new object[] { "Target", "v-h264" }).Verdict == "good");
             Check("same audio format is pointless, unless something changes", A(wav, new object[] { "Target", "a-wav" }).Verdict == "pointless" && A(wav, new object[] { "Target", "a-wav", "Normalize", true }).Verdict == "good");
             Check("FFmpeg errors in plain words", Converter.Explain("[out#0/mp4 @ 000001] Error writing trailer: No space left on device\n", null, "C:\\x").StartsWith("The disk is full (C:")
                 && Converter.Explain("[libopus @ 0000026] Invalid channel layout 5.1(side)\n[out#0/webm @ 00001] Nothing was written into output file\n", null, null) == "Invalid channel layout 5.1(side)"
+                && Converter.Explain("Svt[info]: -------------------------------------------\nSvt[info]: SVT [version]:\tSVT-AV1\n[libsvtav1 @ 00001] Bad parameter\n", null, null) == "Bad parameter" && Converter.Explain("Svt[info]: ----\n", null, null) == null
                 && Converter.Explain("[out#0/mp4 @ 000001] Error opening output D:\\x\\a.mp4: Permission denied\n", null, "D:\\x").Contains("isn't allowed to write to D:\\x"));
 
             // hundreds of files at once must not freeze the window: the UI thread analyses them all after each change

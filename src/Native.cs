@@ -403,6 +403,7 @@ namespace SOURDOH
         public static bool RegisterHotKey(IntPtr hwnd, int id, uint mods, uint vk) { return N.RegisterHotKey(hwnd, id, mods | 0x4000, vk); }
         public static void UnregisterHotKey(IntPtr hwnd, int id) { N.UnregisterHotKey(hwnd, id); }
         public static bool ListenClipboard(IntPtr hwnd, bool on) { return on ? N.AddClipboardFormatListener(hwnd) : N.RemoveClipboardFormatListener(hwnd); }
+        public static void KeepAwake(bool on) { try { N.SetThreadExecutionState(on ? 0x80000001u : 0x80000000u); } catch { } }   // ES_CONTINUOUS, with ES_SYSTEM_REQUIRED
         public static bool OnBattery() { N.SYSTEM_POWER_STATUS s; return N.GetSystemPowerStatus(out s) && s.ACLineStatus == 0; }
         // SW_RESTORE only for a minimised window: it would also shrink a maximised one
         public static void ForceForeground(IntPtr h) { if (N.IsIconic(h)) N.ShowWindow(h, 9); N.SetForegroundWindow(h); }
@@ -572,6 +573,8 @@ namespace SOURDOH
         [DllImport("kernel32.dll", SetLastError = true)] public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr proc);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern bool TerminateJobObject(IntPtr job, uint code);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern bool CreatePipe(out IntPtr r, out IntPtr w, ref SECURITY_ATTRIBUTES sa, int size);
+        [DllImport("kernel32.dll")] public static extern bool ProcessIdToSessionId(int pid, out int session);
+        [DllImport("iphlpapi.dll")] public static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool order, int family, int kind, uint reserved);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetHandleInformation(IntPtr h, uint mask, uint flags);
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern IntPtr CreateFile(string name, uint access, uint share, ref SECURITY_ATTRIBUTES sa, uint disp, uint flags, IntPtr tmpl);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
@@ -587,6 +590,7 @@ namespace SOURDOH
         [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
         [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
         [DllImport("kernel32.dll")] public static extern bool SetProcessWorkingSetSize(IntPtr h, IntPtr min, IntPtr max);
+        [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
         [DllImport("kernel32.dll")] public static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool GetDiskFreeSpaceEx(string dir, out ulong avail, out ulong total, out ulong free);
         [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);

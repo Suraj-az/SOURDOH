@@ -28,7 +28,7 @@
 
 <table>
 <tr><th width="50%" align="left">While it runs</th><th width="50%" align="left">When you’re not there</th></tr>
-<tr><td valign="top"><ul><li>Several downloads at the same time</li><li>Speed, size and time left for each one</li><li>Pause, go on, try again, or move one to the front</li><li>Search by title, channel, link or status</li><li>Limits for speed</li></ul></td><td valign="top"><ul><li>Goes on after a restart where it stopped</li><li>Quiet hours: full speed at night, waiting or slow by day</li><li>Waits when the drive runs low</li><li>Tells you when a download is finished</li><li>Remembers everything in the History, with search</li></ul></td></tr>
+<tr><td valign="top"><ul><li>Several downloads at the same time</li><li>Speed, size and time left for each one</li><li>Pause, go on, try again, or move one to the front</li><li>Search by title, channel, link or status</li><li>Limits for speed</li><li>Never touches a file you already have</li></ul></td><td valign="top"><ul><li>Goes on after a restart where it stopped</li><li>Quiet hours: full speed at night, waiting or slow by day</li><li>Waits when the drive runs low</li><li>Tells you when a download is finished</li><li>Remembers everything in the History, with search</li></ul></td></tr>
 </table>
 </details>
 
@@ -40,7 +40,7 @@
 
 <table>
 <tr><th width="50%" align="left">Formats</th><th width="50%" align="left">Your way</th></tr>
-<tr><td valign="top"><ul><li>Video: H.264, HEVC, AV1, VP9, ProRes, DNxHR, GIF</li><li>Audio: MP3, AAC, Opus, FLAC, WAV</li><li>Pictures: JPEG, PNG, WebP, AVIF, BMP, TIFF</li><li>Uses the graphics card when it can</li></ul></td><td valign="top"><ul><li>Time, size and whether it’s worth it, before you start</li><li>Aim for a quality, a file size or a bitrate</li><li>Resolution, frame rate, trimming, even loudness, HDR to standard colors</li><li>Many files or whole folders at once, with presets</li><li>Can be added to the right-click menu of media files</li></ul></td></tr>
+<tr><td valign="top"><ul><li>Video: H.264, HEVC, AV1, VP9, ProRes, DNxHR, GIF</li><li>Audio: MP3, AAC, Opus, FLAC, WAV</li><li>Pictures: JPEG, PNG, WebP, AVIF, BMP, TIFF</li><li>Uses the graphics card when it can</li><li>Photos keep their color profile, camera details and place</li><li>Old TV recordings lose their stripes</li></ul></td><td valign="top"><ul><li>Time, size and whether it’s worth it, before you start</li><li>Aim for a quality, a file size or a bitrate</li><li>Resolution, frame rate, trimming, even loudness, HDR to standard colors</li><li>Many files or whole folders at once, with presets</li><li>Can be added to the right-click menu of media files</li></ul></td></tr>
 </table>
 </details>
 
